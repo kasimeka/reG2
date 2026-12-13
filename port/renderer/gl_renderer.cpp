@@ -66,7 +66,6 @@ const char* kFaithfulVS =
 const char* kFaithfulFS =
     "uniform sampler2D uTex;\n"
     SMOOTH_SAMPLE
-    "uniform int uAlphaTest;\n"
     "uniform int uUseTex;\n"
     "uniform float uSampleShift;\n"
     "in vec4 vCol;\n"
@@ -76,7 +75,6 @@ const char* kFaithfulFS =
     "{\n"
     "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
     "    vec4 t = uUseTex != 0 ? SmoothSample(uv) : vec4(1.0);\n"
-    "    if (uAlphaTest != 0 && t.a < 0.5) discard;\n"
     "    oColor = t * vCol;\n"
     "}\n";
 
@@ -120,7 +118,6 @@ const char* kSceneVS =
 const char* kSceneFS =
     "uniform sampler2D uTex;\n"
     SMOOTH_SAMPLE
-    "uniform int uAlphaTest;\n"
     "uniform int uUseTex;\n"
     "uniform float uSampleShift;\n"
     "uniform int uAdditive;\n"
@@ -275,7 +272,6 @@ const char* kSceneFS =
     "        return;\n"
     "    }\n"
     "    vec4 t = uUseTex != 0 ? SmoothSample(uv) : vec4(1.0);\n"
-    "    if (uAlphaTest != 0 && t.a < 0.5) discard;\n"
     "    vec4 c = vCol;\n"
     "    float ao = uAo > 0.0 && vAo > 0.0 ? Occlusion(worldDx, worldDy) : 1.0;\n"
     "    if (uPerPixel != 0 && vLit > 0.5)\n"
@@ -636,7 +632,6 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         SceneProgram& sp = mScene[i];
         sp.mScale = gl.glGetUniformLocation(sp.mId, "uScale");
         sp.mOffset = gl.glGetUniformLocation(sp.mId, "uOffset");
-        sp.mAlphaTest = gl.glGetUniformLocation(sp.mId, "uAlphaTest");
         sp.mUseTex = gl.glGetUniformLocation(sp.mId, "uUseTex");
         sp.mSampleShift = gl.glGetUniformLocation(sp.mId, "uSampleShift");
         sp.mSmooth = gl.glGetUniformLocation(sp.mId, "uSmooth");
@@ -1531,7 +1526,6 @@ void GLRenderer::ApplyState(u32 state)
         gl.glDisable(GL_BLEND);
     }
     const SceneProgram& sp = mScene[mActiveScene];
-    gl.glUniform1i(sp.mAlphaTest, (state & RS_ALPHA_TEST) ? 1 : 0);
     gl.glUniform1i(sp.mUseTex, (state & RS_NO_TEXTURE) ? 0 : 1);
     if (mActiveScene == 1)
     {
