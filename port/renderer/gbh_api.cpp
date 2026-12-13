@@ -82,6 +82,8 @@ PalEntry* gPals[16384];
 std::vector<ImageEntry> gImages;
 LightInternal gLights[256];
 u32 gNumLights;
+// Bumped whenever the lights are reset, added or removed: NearLights' grid follows it.
+u32 gLightsVersion;
 // Whether the last gbh_AddLight found room and kept the light, for port_LampLight.
 bool gLightAdded;
 // The blocks MapRenderer walks at layer 0, its widest (gbh_SetCamera): lights that reach none are left out.
@@ -437,6 +439,82 @@ f32 Ambient(s32 i, u32 channel)
 u16 gNearLights[256];
 // Their indices among the lights UploadLights gives the renderer.
 u8 gNearUploaded[256];
+// Each light's index among those (BuildNearGrid).
+u8 gUploadedIndex[256];
+
+// The lights binned by the cells of the map their reach overlaps (a bit per light), so that a primitive looks only
+// at those of its cells. Rebuilt when the lights change (gLightsVersion).
+struct NearGrid
+{
+    u32 mVersion = ~0u;
+    f32 mX0, mY0, mInv;
+    s32 mW, mH;
+    std::vector<uint64_t> mMasks; // 4 per cell
+} gNearGrid;
+
+const s32 kMaxNearCells = 4096;
+
+// A light's reach on the grid: a little more than the sqrt(1.001) NearLights' test allows, rounding included.
+f32 GridReach(const LightInternal& light)
+{
+    return light.mRadius * 1.001f + 0.01f;
+}
+
+void BuildNearGrid()
+{
+    NearGrid& g = gNearGrid;
+    g.mVersion = gLightsVersion;
+    g.mW = g.mH = 0;
+    f32 x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+    u32 uploaded = 0;
+    for (u32 j = 0; j < gNumLights; j++)
+    {
+        const LightInternal& light = gLights[j];
+        if ((light.mFlags & 0x30000) != 0x10000)
+        {
+            continue;
+        }
+        gUploadedIndex[j] = (u8)uploaded++;
+        const f32 r = GridReach(light);
+        x0 = light.mX - r < x0 ? light.mX - r : x0;
+        y0 = light.mY - r < y0 ? light.mY - r : y0;
+        x1 = light.mX + r > x1 ? light.mX + r : x1;
+        y1 = light.mY + r > y1 ? light.mY + r : y1;
+    }
+    if (!(x0 <= x1 && y0 <= y1) || x1 - x0 > 1e6f || y1 - y0 > 1e6f)
+    {
+        return;
+    }
+    f32 cell = 1.0f;
+    while ((x1 - x0) / cell * ((y1 - y0) / cell) > (f32)kMaxNearCells)
+    {
+        cell *= 2.0f;
+    }
+    g.mX0 = x0;
+    g.mY0 = y0;
+    g.mInv = 1.0f / cell;
+    g.mW = (s32)((x1 - x0) * g.mInv) + 1;
+    g.mH = (s32)((y1 - y0) * g.mInv) + 1;
+    g.mMasks.assign((size_t)g.mW * g.mH * 4, 0);
+    for (u32 j = 0; j < gNumLights; j++)
+    {
+        const LightInternal& light = gLights[j];
+        if ((light.mFlags & 0x30000) != 0x10000)
+        {
+            continue;
+        }
+        const f32 r = GridReach(light);
+        const s32 cx0 = (s32)((light.mX - r - x0) * g.mInv), cx1 = (s32)((light.mX + r - x0) * g.mInv);
+        const s32 cy0 = (s32)((light.mY - r - y0) * g.mInv), cy1 = (s32)((light.mY + r - y0) * g.mInv);
+        for (s32 cy = cy0 < 0 ? 0 : cy0; cy <= cy1 && cy < g.mH; cy++)
+        {
+            for (s32 cx = cx0 < 0 ? 0 : cx0; cx <= cx1 && cx < g.mW; cx++)
+            {
+                g.mMasks[((size_t)cy * g.mW + cx) * 4 + (j >> 6)] |= 1ull << (j & 63);
+            }
+        }
+    }
+}
 
 u32 NearLights(const Vert* pWorld, s32 count)
 {
@@ -450,26 +528,46 @@ u32 NearLights(const Vert* pWorld, s32 count)
         z0 = pWorld[i].z < z0 ? pWorld[i].z : z0;
         z1 = pWorld[i].z > z1 ? pWorld[i].z : z1;
     }
-    u32 n = 0;
-    u32 uploaded = 0;
-    for (u32 j = 0; j < gNumLights; j++)
+    if (gNearGrid.mVersion != gLightsVersion)
     {
-        const LightInternal& light = gLights[j];
-        if ((light.mFlags & 0x30000) != 0x10000)
+        BuildNearGrid();
+    }
+    const NearGrid& g = gNearGrid;
+    uint64_t mask[4] = {0, 0, 0, 0};
+    const f32 fx0 = (x0 - g.mX0) * g.mInv, fx1 = (x1 - g.mX0) * g.mInv;
+    const f32 fy0 = (y0 - g.mY0) * g.mInv, fy1 = (y1 - g.mY0) * g.mInv;
+    if (!g.mW || !(fx1 >= 0.0f && fy1 >= 0.0f && fx0 < (f32)g.mW && fy0 < (f32)g.mH))
+    {
+        return 0;
+    }
+    const s32 cx0 = fx0 > 0.0f ? (s32)fx0 : 0, cy0 = fy0 > 0.0f ? (s32)fy0 : 0;
+    const s32 cx1 = fx1 < (f32)(g.mW - 1) ? (s32)fx1 : g.mW - 1, cy1 = fy1 < (f32)(g.mH - 1) ? (s32)fy1 : g.mH - 1;
+    for (s32 cy = cy0; cy <= cy1; cy++)
+    {
+        const uint64_t* pCell = &g.mMasks[((size_t)cy * g.mW + cx0) * 4];
+        for (s32 cx = cx0; cx <= cx1; cx++, pCell += 4)
         {
-            continue;
+            mask[0] |= pCell[0], mask[1] |= pCell[1], mask[2] |= pCell[2], mask[3] |= pCell[3];
         }
-        uploaded++;
-        // No corner is nearer on any axis; the margin covers rounding against LightVertex's own distance.
-        const f32 dx = light.mX < x0 ? x0 - light.mX : (light.mX > x1 ? light.mX - x1 : 0.0f);
-        const f32 dy = light.mY < y0 ? y0 - light.mY : (light.mY > y1 ? light.mY - y1 : 0.0f);
-        const f32 dz = light.mZ < z0 ? z0 - light.mZ : (light.mZ > z1 ? light.mZ - z1 : 0.0f);
-        if (dx * dx + dy * dy + dz * dz > light.mRadiusSquared * 1.001f)
+    }
+    u32 n = 0;
+    for (u32 w = 0; w < 4; w++)
+    {
+        for (uint64_t m = mask[w]; m; m &= m - 1)
         {
-            continue;
+            const u32 j = w * 64 + (u32)__builtin_ctzll(m);
+            const LightInternal& light = gLights[j];
+            // No corner is nearer on any axis; the margin covers rounding against LightVertex's own distance.
+            const f32 dx = light.mX < x0 ? x0 - light.mX : (light.mX > x1 ? light.mX - x1 : 0.0f);
+            const f32 dy = light.mY < y0 ? y0 - light.mY : (light.mY > y1 ? light.mY - y1 : 0.0f);
+            const f32 dz = light.mZ < z0 ? z0 - light.mZ : (light.mZ > z1 ? light.mZ - z1 : 0.0f);
+            if (dx * dx + dy * dy + dz * dz > light.mRadiusSquared * 1.001f)
+            {
+                continue;
+            }
+            gNearUploaded[n] = gUploadedIndex[j];
+            gNearLights[n++] = (u16)j;
         }
-        gNearUploaded[n] = (u8)(uploaded - 1);
-        gNearLights[n++] = (u16)j;
     }
     return n;
 }
@@ -1143,6 +1241,7 @@ GBH_EXPORT void GTA2_CC gbh_ResetLights()
 {
     gNumLights = 0;
     gLightsDirty = true;
+    gLightsVersion++;
 }
 
 GBH_EXPORT s32 GTA2_CC gbh_AddLight(SLight* pLight)
@@ -1154,6 +1253,7 @@ GBH_EXPORT s32 GTA2_CC gbh_AddLight(SLight* pLight)
     }
     const u32 idx = gNumLights++;
     gLightsDirty = true;
+    gLightsVersion++;
     LightInternal& l = gLights[idx];
     const f32 k = 1.0f / 255.0f;
     l.mFlags = pLight->field_0;
@@ -1274,6 +1374,7 @@ void port_ClearSmokeLights()
         }
     }
     gLightsDirty = gLightsDirty || kept != gNumLights;
+    gLightsVersion += kept != gNumLights;
     gNumLights = kept;
 }
 
