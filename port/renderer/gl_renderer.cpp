@@ -1575,7 +1575,18 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
     }
     mBatchTex = pTex;
     mBatchState = state;
+    const size_t first = mBatch.size();
     mBatch.insert(mBatch.end(), pVerts, pVerts + count);
+    // A triangle of one depth interpolates alike at any w; w 1 keeps clip coordinates and 1/w in range for low precision
+    // GPUs (the HUD comes with 1/w 0.0001).
+    for (size_t i = first; i + 2 < mBatch.size(); i += 3)
+    {
+        RVertex* pTri = &mBatch[i];
+        if (pTri[0].rhw == pTri[1].rhw && pTri[0].rhw == pTri[2].rhw)
+        {
+            pTri[0].rhw = pTri[1].rhw = pTri[2].rhw = 1.0f;
+        }
+    }
 }
 
 void GLRenderer::Flush()
