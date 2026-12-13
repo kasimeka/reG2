@@ -325,7 +325,8 @@ const char* kPresentFS =
     "{\n"
     "    vec2 uv = uFlipY != 0 ? vec2(vUV.x, 1.0 - vUV.y) : vUV;\n"
     "    vec4 c = texture(uTex, uv);\n"
-    "    oColor = vec4(pow(c.rgb, 1.0 / uGamma), c.a);\n"
+    "    if (uGamma != vec3(1.0)) c.rgb = pow(c.rgb, 1.0 / uGamma);\n"
+    "    oColor = c;\n"
     "    oShadow = vec4(0.0, 0.0, 0.0, c.a);\n"
     "}\n";
 
