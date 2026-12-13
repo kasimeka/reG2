@@ -18,6 +18,9 @@ struct RVertex
     // Ambient occlusion (SetOcclusion) at the world position, wx, wy, wz: the share of the colour it darkens,
     // 0 for none. With per pixel lighting, any value above 0 lets the shader split the light itself.
     f32 ao;
+    // Per pixel lighting: the lights that can reach the primitive, at most 8, each its index + 1 in a byte, 0 ending
+    // the list; lights[0] ~0u for more (the shader's light grid then).
+    u32 lights[2];
 };
 
 // Optional enhancements; all off is the faithful renderer.

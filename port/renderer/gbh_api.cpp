@@ -435,6 +435,8 @@ f32 Ambient(s32 i, u32 channel)
 
 // The lights that can reach a primitive, in their order: those LightVertex skips at every corner are left out.
 u16 gNearLights[256];
+// Their indices among the lights UploadLights gives the renderer.
+u8 gNearUploaded[256];
 
 u32 NearLights(const Vert* pWorld, s32 count)
 {
@@ -449,6 +451,7 @@ u32 NearLights(const Vert* pWorld, s32 count)
         z1 = pWorld[i].z > z1 ? pWorld[i].z : z1;
     }
     u32 n = 0;
+    u32 uploaded = 0;
     for (u32 j = 0; j < gNumLights; j++)
     {
         const LightInternal& light = gLights[j];
@@ -456,6 +459,7 @@ u32 NearLights(const Vert* pWorld, s32 count)
         {
             continue;
         }
+        uploaded++;
         // No corner is nearer on any axis; the margin covers rounding against LightVertex's own distance.
         const f32 dx = light.mX < x0 ? x0 - light.mX : (light.mX > x1 ? light.mX - x1 : 0.0f);
         const f32 dy = light.mY < y0 ? y0 - light.mY : (light.mY > y1 ? light.mY - y1 : 0.0f);
@@ -464,6 +468,7 @@ u32 NearLights(const Vert* pWorld, s32 count)
         {
             continue;
         }
+        gNearUploaded[n] = (u8)(uploaded - 1);
         gNearLights[n++] = (u16)j;
     }
     return n;
@@ -679,7 +684,22 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
                           !softShadow && !(flags & FLAG_INTERNAL_BLIT);
     f32 aoShare[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     u32 unlit[4];
-    const u32 numNear = lit || (shadowLit && !perPixel) ? NearLights(pVerts + 4, count) : 0;
+    const u32 numNear = lit || shadowLit ? NearLights(pVerts + 4, count) : 0;
+    // The shader's list of them (RVertex::lights): indices + 1 in bytes, or ~0u for its light grid.
+    u32 lightList[2] = {0, 0};
+    if (perPixel)
+    {
+        for (u32 k = 0; k < numNear; k++)
+        {
+            if (k >= 8 || gNearUploaded[k] >= 255)
+            {
+                lightList[0] = ~0u;
+                lightList[1] = 0;
+                break;
+            }
+            lightList[k >> 2] |= (u32)(gNearUploaded[k] + 1) << (8 * (k & 3));
+        }
+    }
     if (lit)
     {
         for (s32 i = 0; i < count; i++)
@@ -781,6 +801,8 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
             rv[i].wx = rv[i].wy = rv[i].wz = 0.0f;
         }
         rv[i].ao = occluded ? aoShare[i] : 0.0f;
+        rv[i].lights[0] = lightList[0];
+        rv[i].lights[1] = lightList[1];
     }
     RVertex tris[6];
     s32 n = 3;
@@ -828,6 +850,7 @@ void DrawColouredQuad(f32 l, f32 t, f32 r, f32 b, u32 argb)
         v[i].shade = 0.0f;
         v[i].lit = 0.0f;
         v[i].ao = 0.0f;
+        v[i].lights[0] = v[i].lights[1] = 0;
     }
     gRenderer->DrawTriangles(v, 6, 0, 0);
 }

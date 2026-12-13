@@ -40,6 +40,7 @@
     X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray)                         \
     X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray)         \
     X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer)                 \
+    X(PFNGLVERTEXATTRIBIPOINTERPROC, glVertexAttribIPointer)               \
     X(PFNGLCREATESHADERPROC, glCreateShader)                               \
     X(PFNGLDELETESHADERPROC, glDeleteShader)                               \
     X(PFNGLSHADERSOURCEPROC, glShaderSource)                               \

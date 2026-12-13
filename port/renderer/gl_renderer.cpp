@@ -87,6 +87,7 @@ const char* kSceneVS =
     "layout(location = 5) in float aShade;\n"
     "layout(location = 6) in float aLit;\n"
     "layout(location = 7) in float aAo;\n"
+    "layout(location = 8) in uvec2 aLights;\n"
     "uniform vec2 uScale;\n"
     "uniform vec2 uOffset;\n"
     "out vec4 vCol;\n"
@@ -96,6 +97,7 @@ const char* kSceneVS =
     "out float vShade;\n"
     "out float vLit;\n"
     "out float vAo;\n"
+    "flat out uvec2 vLights;\n"
     "void main()\n"
     "{\n"
     "    float w = 1.0 / max(aPos.z, 1e-7);\n"
@@ -108,6 +110,7 @@ const char* kSceneVS =
     "    vShade = aShade;\n"
     "    vLit = aLit;\n"
     "    vAo = aAo;\n"
+    "    vLights = aLights;\n"
     "}\n";
 
 // Per pixel lighting is the original's LightVertex formula with a real square root.
@@ -141,6 +144,7 @@ const char* kSceneFS =
     "in float vShade;\n"
     "in float vLit;\n"
     "in float vAo;\n"
+    "flat in uvec2 vLights;\n"
     "uniform sampler3D uAoSides;\n"
     "uniform sampler3D uAoUp;\n"
     "uniform vec3 uAoGrid;\n"
@@ -149,43 +153,58 @@ const char* kSceneFS =
     "layout(location = 0) out vec4 oColor;\n"
     "layout(location = 1) out vec4 oBloom;\n"
     "layout(location = 2) out vec4 oShadow;\n"
-    // smoke 1: a particle (FLAG_TINTED in gbh_api.cpp), above the lights' ceilings.
+    // The light i at vWorld, as LightVertex in gbh_api.cpp: a beam's into spots (and a little into gHaze), the others'
+    // into acc. smoke 1: a particle (FLAG_TINTED in gbh_api.cpp), above the lights' ceilings.
+    "void AddLight(int i, float smoke, inout vec3 acc, inout vec3 spots)\n"
+    "{\n"
+    "    vec3 d = vWorld - uLightPos[i].xyz;\n"
+    "    float d2 = dot(d, d);\n"
+    "    float r = uLightPos[i].w;\n"
+    "    if (d2 <= r * r)\n"
+    "    {\n"
+    "        float dist = sqrt(d2);\n"
+    "        float att = (r - dist) / max(r, 1e-6);\n"
+    // As BelowCeiling in gbh_api.cpp.
+    "        float below = max(1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z), smoke);\n"
+    "        vec4 s = uLightDir[i];\n"
+    "        if (s.w > 0.0)\n"
+    "        {\n"
+    // As Beam in gbh_api.cpp.
+    "            float along = dot(d.xy, s.xy);\n"
+    "            float ahead = max(along, 0.0);\n"
+    "            float sigma = s.z + 0.58 * ahead;\n"
+    "            float cone = exp(-ahead / (0.33 * r) - max(dot(d.xy, d.xy) - along * along, 0.0) / (2.0 * sigma * sigma));\n"
+    "            float glow = exp(-dot(d.xy, d.xy) / 0.0288);\n"
+    "            float beam = smoothstep(-0.02, 0.08, along) * (1.0 - smoothstep(0.7 * r, r, along)) * (cone + glow) * below;\n"
+    // A little of a beam's light is added as haze, on top of lighting the texture.
+    "            spots += uLightCol[i].rgb * beam;\n"
+    "            gHaze += uLightCol[i].rgb * beam * 0.12;\n"
+    "        }\n"
+    "        else if (att > 0.0) acc += uLightCol[i].rgb * att * below;\n"
+    "    }\n"
+    "}\n"
     "vec3 LightSum(float smoke)\n"
     "{\n"
     "    vec3 acc = vec3(0.0);\n"
     "    vec3 spots = vec3(0.0);\n"
     "    gHaze = vec3(0.0);\n"
+    // The primitive's own list (RVertex::lights): the grid's lights that can reach it, in the same order.
+    "    if (vLights.x != 0xFFFFFFFFu)\n"
+    "    {\n"
+    "        for (int k = 0; k < 8; k++)\n"
+    "        {\n"
+    "            uint b = ((k < 4 ? vLights.x : vLights.y) >> uint(8 * (k & 3))) & 255u;\n"
+    "            if (b == 0u) break;\n"
+    "            AddLight(int(b) - 1, smoke, acc, spots);\n"
+    "        }\n"
+    "        return acc + min(spots, vec3(0.6));\n"
+    "    }\n"
     "    ivec2 cell = ivec2(floor((vWorld.xy - uLightGrid.xy) * uLightGrid.zw));\n"
     "    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(LIGHT_GRID)))) return vec3(0.0);\n"
     "    uvec2 range = texelFetch(uLightCell, cell, 0).rg;\n"
     "    for (uint k = range.x; k < range.x + range.y; k++)\n"
     "    {\n"
-    "        int i = int(texelFetch(uLightIndex, ivec2(int(k % uint(LIGHT_INDEX_WIDTH)), int(k / uint(LIGHT_INDEX_WIDTH))), 0).r);\n"
-    "        vec3 d = vWorld - uLightPos[i].xyz;\n"
-    "        float d2 = dot(d, d);\n"
-    "        float r = uLightPos[i].w;\n"
-    "        if (d2 <= r * r)\n"
-    "        {\n"
-    "            float dist = sqrt(d2);\n"
-    "            float att = (r - dist) / max(r, 1e-6);\n"
-    // As BelowCeiling in gbh_api.cpp.
-    "            float below = max(1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z), smoke);\n"
-    "            vec4 s = uLightDir[i];\n"
-    "            if (s.w > 0.0)\n"
-    "            {\n"
-    // As Beam in gbh_api.cpp.
-    "                float along = dot(d.xy, s.xy);\n"
-    "                float ahead = max(along, 0.0);\n"
-    "                float sigma = s.z + 0.58 * ahead;\n"
-    "                float cone = exp(-ahead / (0.33 * r)) * exp(-max(dot(d.xy, d.xy) - along * along, 0.0) / (2.0 * sigma * sigma));\n"
-    "                float glow = exp(-dot(d.xy, d.xy) / 0.0288);\n"
-    "                float beam = smoothstep(-0.02, 0.08, along) * (1.0 - smoothstep(0.7 * r, r, along)) * (cone + glow) * below;\n"
-    // A little of a beam's light is added as haze, on top of lighting the texture.
-    "                spots += uLightCol[i].rgb * beam;\n"
-    "                gHaze += uLightCol[i].rgb * beam * 0.12;\n"
-    "            }\n"
-    "            else if (att > 0.0) acc += uLightCol[i].rgb * att * below;\n"
-    "        }\n"
+    "        AddLight(int(texelFetch(uLightIndex, ivec2(int(k % uint(LIGHT_INDEX_WIDTH)), int(k / uint(LIGHT_INDEX_WIDTH))), 0).r), smoke, acc, spots);\n"
     "    }\n"
     "    return acc + min(spots, vec3(0.6));\n" // kSpotCap in gbh_api.cpp
     "}\n"
@@ -687,6 +706,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     gl.glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, lit));
     gl.glEnableVertexAttribArray(7);
     gl.glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, ao));
+    gl.glEnableVertexAttribArray(8);
+    gl.glVertexAttribIPointer(8, 2, GL_UNSIGNED_INT, sizeof(RVertex), (void*)offsetof(RVertex, lights));
 
     gl.glGenSamplers(1, &mSamplerNearest);
     gl.glGenSamplers(1, &mSamplerLinear);
