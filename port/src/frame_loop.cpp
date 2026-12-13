@@ -436,8 +436,8 @@ void AfterStep()
             gExplodingScorePool->PushScore(pPed->mCam.x, pPed->mCam.y, pPed->mCam.z, 1000);
         }
     }
-    // GTA2_TEST_POS=<step>:<x>:<y>,...: the local player moved to that point (blocks) at those steps; at step 1 its
-    // position is logged
+    // GTA2_TEST_POS=<step>:<x>:<y>,...: the local player moved to that point (blocks) at those steps, where it was
+    // logged
     static const char* sTestPos = getenv("GTA2_TEST_POS");
     for (const char* p = sTestPos; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : "")
     {
