@@ -115,7 +115,6 @@ class GLRenderer : public IRenderer
     void ResolveMultisample();
     void BlitColour(GLuint src, bool srcRenderbuffer, GLuint dstTex, s32 x0, s32 y0, s32 x1, s32 y1);
     void SetDrawBuffers();
-    void ApplyShadows();
     void ApplyTextureFilter();
     void DrawFullscreen();
     GLuint CompileProgram(const char* vs, const char* fs, const char** ppError);
@@ -183,13 +182,22 @@ class GLRenderer : public IRenderer
     GLuint mPresentProgram;
     GLint mUniGamma;
     GLint mUniFlipY;
-    GLint mUniShadowMask;
     GLuint mDownProgram;
     GLint mUniDownTexel;
     GLuint mBlurProgram;
     GLint mUniBlurStep;
     GLuint mComposeProgram;
     GLint mUniBloomIntensity;
+    GLint mUniComposeShadows = -1;
+    GLint mUniComposeGamma = -1;
+    GLint mUniComposeFlipY = -1;
+    void Compose(bool flipY, const f32* pGamma, GLuint sampler);
+    // What the final pass applies to the frame FinishFrame finished; the shadow mask is cleared when the next
+    // frame binds the target.
+    bool mComposeShadows = false;
+    bool mComposeBloom = false;
+    bool mShadowClearPending = false;
+    bool mPostTexSized = false; // mPostTex, for ReadLogical only
     GLuint mVao;
     GLuint mVbo;
     GLuint mLightUbo;
