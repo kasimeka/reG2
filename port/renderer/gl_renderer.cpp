@@ -371,7 +371,8 @@ const char* kComposeFS =
     "    vec3 c = texture(uTex, uv).rgb;\n"
     "    if (uShadows != 0) c *= 1.0 - texture(uShadow, uv).r;\n"
     "    if (uIntensity > 0.0) c = min(c + texture(uBloom, uv).rgb * (uIntensity * 2.0), vec3(1.0));\n"
-    "    oColor = vec4(pow(c, 1.0 / uGamma), 1.0);\n"
+    "    if (uGamma != vec3(1.0)) c = pow(c, 1.0 / uGamma);\n"
+    "    oColor = vec4(c, 1.0);\n"
     "}\n";
 
 // Ambient occlusion baked on a grid of half blocks, one z slice per draw: for each axis facing, how solid the map is
