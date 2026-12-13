@@ -900,6 +900,12 @@ void Apply(f32 alpha)
         pCamera->mCurPos.mY.mValue = Lerp(prev.mY.mValue, cur.mY.mValue, alpha);
         pCamera->mCurPos.mZ.mValue = Lerp(prev.mZ.mValue, cur.mZ.mValue, alpha);
         pCamera->mCurPos.mZoom.mValue = Lerp(prev.mZoom.mValue, cur.mZoom.mValue, alpha);
+        // GTA2_TEST_CAM_Z=<blocks> (tests): the drawn view at that camera height, the game's own camera unchanged.
+        static const char* sTestCamZ = getenv("GTA2_TEST_CAM_Z");
+        if (sTestCamZ)
+        {
+            pCamera->mCurPos.mZ = Fix16(static_cast<f32>(atof(sTestCamZ)));
+        }
         pCamera->UpdateBoundaries();
     }
 
