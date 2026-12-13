@@ -337,6 +337,17 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
         sAccumulated = 0;
         return kStep;
     }
+    // GTA2_FIXED_STEP=1 (tests): a step then a frame, whatever the time, so that runs are alike frame for frame.
+    static const bool sFixedStep = getenv("GTA2_FIXED_STEP") != NULL;
+    if (sFixedStep)
+    {
+        if (!sStepsSinceDraw)
+        {
+            return kStep;
+        }
+        sAlpha = 1.0f;
+        return kDraw;
+    }
     if (sAccumulated >= sStepNs)
     {
         if (sStepsSinceDraw < kMaxStepsPerDraw)
