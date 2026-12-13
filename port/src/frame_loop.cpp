@@ -436,6 +436,19 @@ void AfterStep()
             gExplodingScorePool->PushScore(pPed->mCam.x, pPed->mCam.y, pPed->mCam.z, 1000);
         }
     }
+    // GTA2_TEST_POS=<step>:<x>:<y>,...: the local player moved to that point (blocks) at those steps; at step 1 its
+    // position is logged
+    static const char* sTestPos = getenv("GTA2_TEST_POS");
+    for (const char* p = sTestPos; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : "")
+    {
+        Ped* pPed = gGame_0x40 && gGame_0x40->mLocalPlayer ? gGame_0x40->mLocalPlayer->mPlayerPed : NULL;
+        float x = 0.0f, y = 0.0f;
+        if (pPed && sscanf(p, "%*u:%f:%f", &x, &y) == 2 && static_cast<u32>(atoi(p)) == sStepCount)
+        {
+            fprintf(stderr, "test pos: from %.2f %.2f %.2f\n", pPed->mCam.x.ToFloat(), pPed->mCam.y.ToFloat(), pPed->mCam.z.ToFloat());
+            pPed->TeleportToCoord(Fix16(x), Fix16(y));
+        }
+    }
     // GTA2_TEST_TEXT=<step>:<kind>:<key>,...: the text table's key at those steps (the languages' test), as a brief (b),
     // the big centred message (m), a car name (c), a zone name (z), a pickup's (p, key cNN) or the kill feed (k, key
     // mpkill1 to mpkill5, with sample names)
