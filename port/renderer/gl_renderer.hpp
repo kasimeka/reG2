@@ -13,9 +13,14 @@
     #define GTA2GL_KEEP_TEXTURES 1
 #endif
 
+// Textures live in 2D array textures: square power of two cache slots share one per size (a layer each), so that
+// draws of different tiles go out in one batch; any other size has an array of its own.
 struct RTexture
 {
-    GLuint mId;
+    GLuint mId;   // the array texture holding it, 0 before the first upload
+    s32 mLayer;
+    s32 mPool;    // index in mPools, -1 for an array of its own
+    s32 mChunk;
     s32 mWidth;
     s32 mHeight;
     s32 mLevels; // mip levels uploaded, 1 for the base level only
@@ -213,6 +218,20 @@ class GLRenderer : public IRenderer
 #if defined(GTA2GL_KEEP_TEXTURES)
     std::unordered_set<RTexture*> mTextures;
 #endif
+    struct TexChunk
+    {
+        GLuint mId;
+        std::vector<s32> mFree;
+    };
+    struct TexPool
+    {
+        s32 mSize, mLevels, mLayers;
+        std::vector<TexChunk> mChunks;
+    };
+    std::vector<TexPool> mPools;
+    GLint mMaxLayers = 256;
+    void AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled);
+    void ReleaseTexture(RTexture* pTex);
     GLuint mWhiteTex;
     GLuint mSurfaceTex;
     s32 mSurfaceW;
@@ -229,7 +248,7 @@ class GLRenderer : public IRenderer
     };
     std::vector<BatchDraw> mDraws;
     std::vector<RVertex> mBatch;
-    RTexture* mBatchTex;
+    GLuint mBatchTex; // array texture of the last draw, 0 for none
     u32 mBatchState;
     u32 mAppliedState;
     bool mStateValid;
@@ -278,13 +297,14 @@ class GLRenderer : public IRenderer
     // The heat mask: hot triangles of the frame (AddHeat), drawn at a quarter of the target's size.
     struct HeatDraw
     {
-        RTexture* mpTex;
+        GLuint mTex;
         s32 mFirst, mCount;
     };
     struct HeatVertex
     {
         f32 x, y, u, v;
         u32 level; // in the top byte
+        f32 layer;
     };
     std::vector<HeatVertex> mHeatVerts;
     std::vector<HeatVertex> mHeatSorted;

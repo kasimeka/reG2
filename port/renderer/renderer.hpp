@@ -21,6 +21,7 @@ struct RVertex
     // Per pixel lighting: the lights that can reach the primitive, at most 8, each its index + 1 in a byte, 0 ending
     // the list; lights[0] ~0u for more (the shader's light grid then).
     u32 lights[2];
+    f32 layer; // set by the backend: the texture's layer in its array
 };
 
 // Optional enhancements; all off is the faithful renderer.
