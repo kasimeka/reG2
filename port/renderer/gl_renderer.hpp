@@ -162,7 +162,7 @@ class GLRenderer : public IRenderer
     struct SceneProgram
     {
         GLuint mId;
-        GLint mScale, mOffset, mAlphaTest, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient, mShadow;
+        GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient, mShadow;
     };
     SceneProgram mScene[2];
     int mActiveScene;

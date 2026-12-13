@@ -49,7 +49,6 @@ struct RLight
 
 enum RenderStateBits
 {
-    RS_ALPHA_TEST = 1 << 0,   // discard texels with alpha < 0.5 (palette index 0)
     RS_BLEND_ALPHA = 1 << 1,  // src_alpha, 1 - src_alpha
     RS_BLEND_ADD = 1 << 2,    // additive
     RS_FILTER_LINEAR = 1 << 3,
