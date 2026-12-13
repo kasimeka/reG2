@@ -15,10 +15,12 @@ const char* kFaithfulVS =
     "layout(location = 0) in vec3 aPos;\n"
     "layout(location = 1) in vec4 aCol;\n"
     "layout(location = 2) in vec2 aUV;\n"
+    "layout(location = 9) in float aLayer;\n"
     "uniform vec2 uScale;\n"
     "uniform vec2 uOffset;\n"
     "out vec4 vCol;\n"
     "out vec2 vUV;\n"
+    "flat out float vLayer;\n"
     "void main()\n"
     "{\n"
     "    float w = 1.0 / max(aPos.z, 1e-7);\n"
@@ -26,6 +28,7 @@ const char* kFaithfulVS =
     "    gl_Position = vec4((p.x - 1.0) * w, (p.y - 1.0) * w, 0.0, w);\n"
     "    vCol = aCol;\n"
     "    vUV = aUV;\n"
+    "    vLayer = aLayer;\n"
     "}\n";
 
 // Smooth magnification for the menus: the colour is the bilinear mix of the visible texels only
@@ -39,23 +42,23 @@ const char* kFaithfulVS =
     "vec4 SmoothSample(vec2 uv)\n" \
     "{\n" \
     "    if (uSmooth == 0)\n" \
-    "        return texture(uTex, uv);\n" \
-    "    vec2 size = vec2(textureSize(uTex, 0));\n" \
+    "        return texture(uTex, vec3(uv, vLayer));\n" \
+    "    vec2 size = vec2(textureSize(uTex, 0).xy);\n" \
     "    vec2 p = uv * size - 0.5;\n" \
     "    vec2 fw = max(fwidth(p), vec2(1e-6));\n" \
     "    if (uSmooth == 2)\n" \
     "        uv = (floor(p) + clamp((fract(p) - 0.5) / fw + 0.5, 0.0, 1.0) + 0.5) / size;\n" \
-    "    vec4 c = texture(uTex, uv);\n" \
+    "    vec4 c = texture(uTex, vec3(uv, vLayer));\n" \
     "    float scale = 1.0 / max(fw.x, fw.y);\n" \
     "    if (uSmooth != 1 || scale <= 1.0 || c.a >= 0.999)\n" \
     "        return c;\n" \
     "    ivec2 i0 = ivec2(floor(p));\n" \
     "    ivec2 hi = ivec2(size) - 1;\n" \
     "    vec2 f = fract(p);\n" \
-    "    vec4 t00 = texelFetch(uTex, clamp(i0, ivec2(0), hi), 0);\n" \
-    "    vec4 t10 = texelFetch(uTex, clamp(i0 + ivec2(1, 0), ivec2(0), hi), 0);\n" \
-    "    vec4 t01 = texelFetch(uTex, clamp(i0 + ivec2(0, 1), ivec2(0), hi), 0);\n" \
-    "    vec4 t11 = texelFetch(uTex, clamp(i0 + ivec2(1, 1), ivec2(0), hi), 0);\n" \
+    "    vec4 t00 = texelFetch(uTex, ivec3(clamp(i0, ivec2(0), hi), int(vLayer)), 0);\n" \
+    "    vec4 t10 = texelFetch(uTex, ivec3(clamp(i0 + ivec2(1, 0), ivec2(0), hi), int(vLayer)), 0);\n" \
+    "    vec4 t01 = texelFetch(uTex, ivec3(clamp(i0 + ivec2(0, 1), ivec2(0), hi), int(vLayer)), 0);\n" \
+    "    vec4 t11 = texelFetch(uTex, ivec3(clamp(i0 + ivec2(1, 1), ivec2(0), hi), int(vLayer)), 0);\n" \
     "    vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);\n" \
     "    vec4 wa = w * vec4(t00.a, t10.a, t01.a, t11.a);\n" \
     "    float a = wa.x + wa.y + wa.z + wa.w;\n" \
@@ -65,7 +68,8 @@ const char* kFaithfulVS =
     "}\n"
 
 const char* kFaithfulFS =
-    "uniform sampler2D uTex;\n"
+    "uniform sampler2DArray uTex;\n"
+    "flat in float vLayer;\n"
     SMOOTH_SAMPLE
     "uniform int uUseTex;\n"
     "uniform float uSampleShift;\n"
@@ -90,6 +94,7 @@ const char* kSceneVS =
     "layout(location = 6) in float aLit;\n"
     "layout(location = 7) in float aAo;\n"
     "layout(location = 8) in uvec2 aLights;\n"
+    "layout(location = 9) in float aLayer;\n"
     "uniform vec2 uScale;\n"
     "uniform vec2 uOffset;\n"
     "out vec4 vCol;\n"
@@ -100,6 +105,7 @@ const char* kSceneVS =
     "out float vLit;\n"
     "out float vAo;\n"
     "flat out uvec2 vLights;\n"
+    "flat out float vLayer;\n"
     "void main()\n"
     "{\n"
     "    float w = 1.0 / max(aPos.z, 1e-7);\n"
@@ -113,11 +119,13 @@ const char* kSceneVS =
     "    vLit = aLit;\n"
     "    vAo = aAo;\n"
     "    vLights = aLights;\n"
+    "    vLayer = aLayer;\n"
     "}\n";
 
 // Per pixel lighting is the original's LightVertex formula with a real square root.
 const char* kSceneFS =
-    "uniform sampler2D uTex;\n"
+    "uniform sampler2DArray uTex;\n"
+    "flat in float vLayer;\n"
     SMOOTH_SAMPLE
     "uniform int uUseTex;\n"
     "uniform float uSampleShift;\n"
@@ -212,7 +220,7 @@ const char* kSceneFS =
     // The texture's alpha averaged over a square of that radius in texels; outside the texture is transparent.
     "float SoftAlpha(vec2 uv, float radius)\n"
     "{\n"
-    "    vec2 texel = 1.0 / vec2(textureSize(uTex, 0));\n"
+    "    vec2 texel = 1.0 / vec2(textureSize(uTex, 0).xy);\n"
     "    int n = int(clamp(ceil(radius), 1.0, 4.0));\n"
     "    vec2 stepUV = texel * (radius / float(n));\n"
     "    float sum = 0.0;\n"
@@ -222,7 +230,7 @@ const char* kSceneFS =
     "        {\n"
     "            vec2 p = uv + vec2(float(x), float(y)) * stepUV;\n"
     "            vec2 inside = step(vec2(0.0), p) * step(p, vec2(1.0));\n"
-    "            sum += textureLod(uTex, p, 0.0).a * inside.x * inside.y;\n"
+    "            sum += textureLod(uTex, vec3(p, vLayer), 0.0).a * inside.x * inside.y;\n"
     "        }\n"
     "    }\n"
     "    return sum / float((2 * n + 1) * (2 * n + 1));\n"
@@ -529,7 +537,7 @@ GLuint GLRenderer::CompileProgram(const char* vs, const char* fs, const char** p
     static char log[1024];
     const char* version = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
     const char* header = (version && strncmp(version, "OpenGL ES", 9) == 0)
-        ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D;\n"
+        ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D;\nprecision highp sampler2DArray;\n"
         : "#version 330 core\n";
     GLuint shaders[2];
     const char* srcs[2] = {vs, fs};
@@ -709,6 +717,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     gl.glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, ao));
     gl.glEnableVertexAttribArray(8);
     gl.glVertexAttribIPointer(8, 2, GL_UNSIGNED_INT, sizeof(RVertex), (void*)offsetof(RVertex, lights));
+    gl.glEnableVertexAttribArray(9);
+    gl.glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, layer));
 
     gl.glGenSamplers(1, &mSamplerNearest);
     gl.glGenSamplers(1, &mSamplerLinear);
@@ -775,8 +785,11 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
 
     const u32 white = 0xFFFFFFFFu;
     gl.glGenTextures(1, &mWhiteTex);
-    gl.glBindTexture(GL_TEXTURE_2D, mWhiteTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &white);
+    gl.glBindTexture(GL_TEXTURE_2D_ARRAY, mWhiteTex);
+    gl.glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &white);
+    gl.glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
+    gl.glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &mMaxLayers);
+    mPools.clear();
 
     gl.glGenTextures(1, &mSurfaceTex);
     gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -878,6 +891,14 @@ void GLRenderer::Shutdown()
     gl.glDeleteFramebuffers(2, mBlitFbo);
     gl.glDeleteSamplers(1, &mSamplerMip);
     gl.glDeleteTextures(1, &mWhiteTex);
+    for (const TexPool& pool : mPools)
+    {
+        for (const TexChunk& chunk : pool.mChunks)
+        {
+            gl.glDeleteTextures(1, &chunk.mId);
+        }
+    }
+    mPools.clear();
     gl.glDeleteTextures(1, &mOccTex);
     gl.glDeleteTextures(2, mAoTex);
     gl.glDeleteFramebuffers(1, &mAoFbo);
@@ -1218,6 +1239,9 @@ RTexture* GLRenderer::CreateTexture()
 {
     RTexture* pTex = new RTexture;
     pTex->mId = 0;
+    pTex->mLayer = 0;
+    pTex->mPool = -1;
+    pTex->mChunk = 0;
     pTex->mWidth = 0;
     pTex->mHeight = 0;
     pTex->mLevels = 1;
@@ -1238,6 +1262,7 @@ void GLRenderer::RestoreTextures()
         std::vector<u32> copy;
         copy.swap(pTex->mCopy);
         pTex->mId = 0;
+        pTex->mPool = -1;
         pTex->mWidth = 0;
         pTex->mHeight = 0;
         if (!copy.empty())
@@ -1246,6 +1271,89 @@ void GLRenderer::RestoreTextures()
         }
     }
 #endif
+}
+
+// A pool's arrays hold kPoolChunkBytes of base level each, up to 256 layers.
+const s32 kPoolChunkBytes = 4 << 20;
+
+void GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled)
+{
+    pTex->mWidth = width;
+    pTex->mHeight = height;
+    pTex->mLevels = levels;
+    pTex->mPool = -1;
+    pTex->mLayer = 0;
+    s32 layers = 1;
+    if (pooled)
+    {
+        size_t p = 0;
+        while (p < mPools.size() && (mPools[p].mSize != width || mPools[p].mLevels != levels))
+        {
+            p++;
+        }
+        if (p == mPools.size())
+        {
+            const s32 maxLayers = mMaxLayers < 256 ? mMaxLayers : 256;
+            const s32 fit = kPoolChunkBytes / (width * width * 4);
+            const TexPool pool = {width, levels, fit < 1 ? 1 : fit > maxLayers ? maxLayers : fit, {}};
+            mPools.push_back(pool);
+        }
+        TexPool& pool = mPools[p];
+        size_t c = 0;
+        while (c < pool.mChunks.size() && pool.mChunks[c].mFree.empty())
+        {
+            c++;
+        }
+        pTex->mPool = (s32)p;
+        pTex->mChunk = (s32)c;
+        if (c < pool.mChunks.size())
+        {
+            pTex->mId = pool.mChunks[c].mId;
+            pTex->mLayer = pool.mChunks[c].mFree.back();
+            pool.mChunks[c].mFree.pop_back();
+            return;
+        }
+        layers = pool.mLayers;
+        TexChunk chunk;
+        for (s32 i = layers - 1; i > 0; i--)
+        {
+            chunk.mFree.push_back(i);
+        }
+        gl.glGenTextures(1, &chunk.mId);
+        pool.mChunks.push_back(chunk);
+        pTex->mId = chunk.mId;
+    }
+    else
+    {
+        gl.glGenTextures(1, &pTex->mId);
+    }
+    gl.glBindTexture(GL_TEXTURE_2D_ARRAY, pTex->mId);
+    for (s32 l = 0; l < levels; l++)
+    {
+        const s32 w = width >> l > 1 ? width >> l : 1, h = height >> l > 1 ? height >> l : 1;
+        gl.glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, w, h, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    }
+    gl.glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, levels - 1);
+}
+
+void GLRenderer::ReleaseTexture(RTexture* pTex)
+{
+    if (!pTex->mId)
+    {
+        return;
+    }
+    // A draw waiting for Flush may sample the layer or array.
+    Flush();
+    if (pTex->mPool >= 0)
+    {
+        mPools[pTex->mPool].mChunks[pTex->mChunk].mFree.push_back(pTex->mLayer);
+    }
+    else
+    {
+        gl.glDeleteTextures(1, &pTex->mId);
+    }
+    pTex->mId = 0;
+    pTex->mPool = -1;
 }
 
 void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32* pRgba, RMipmaps mipmaps)
@@ -1257,10 +1365,6 @@ void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32*
     // The draws so far go out before the upload, as the game made them: radeonsi draws a few pixels differently
     // otherwise, even with draws of other textures only.
     Flush();
-    if (!pTex->mId)
-    {
-        gl.glGenTextures(1, &pTex->mId);
-    }
 #if defined(GTA2GL_KEEP_TEXTURES)
     if (pTex->mCopy.data() != pRgba)
     {
@@ -1269,38 +1373,42 @@ void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32*
     pTex->mMipmaps = mipmaps;
 #endif
     mUploads++;
-    gl.glBindTexture(GL_TEXTURE_2D, pTex->mId);
-    if (pTex->mWidth != width || pTex->mHeight != height)
-    {
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pRgba);
-        pTex->mWidth = width;
-        pTex->mHeight = height;
-    }
-    else
-    {
-        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pRgba);
-    }
     s32 levels = 1;
     if (mipmaps != RMIP_NONE && mOptions.Mipmaps())
+    {
+        for (s32 w = width, h = height; w > 1 || h > 1; levels++)
+        {
+            w = w > 1 ? w / 2 : 1;
+            h = h > 1 ? h / 2 : 1;
+        }
+    }
+    const bool pooled = mipmaps != RMIP_NONE && width == height && width >= 8 && width <= 256 && !(width & (width - 1));
+    if (!pTex->mId || pTex->mWidth != width || pTex->mHeight != height || pTex->mLevels != levels || (pTex->mPool >= 0) != pooled)
+    {
+        ReleaseTexture(pTex);
+        AllocTexture(pTex, width, height, levels, pooled);
+    }
+    gl.glBindTexture(GL_TEXTURE_2D_ARRAY, pTex->mId);
+    gl.glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, pTex->mLayer, width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE, pRgba);
+    if (levels > 1)
     {
         // The levels below the base hold about a third of its texels; the margin covers thin sizes.
         mMipBuffer.resize((size_t)width * height / 2 + width + height + 8);
         const u32* pSrc = pRgba;
         u32* pDst = &mMipBuffer[0];
-        for (s32 w = width, h = height; w > 1 || h > 1; levels++)
+        s32 level = 1;
+        for (s32 w = width, h = height; w > 1 || h > 1; level++)
         {
             const s32 dw = w > 1 ? w / 2 : 1;
             const s32 dh = h > 1 ? h / 2 : 1;
             Downsample(pSrc, w, h, pDst, dw, dh, mipmaps == RMIP_ALPHA);
-            gl.glTexImage2D(GL_TEXTURE_2D, levels, GL_RGBA8, dw, dh, 0, GL_RGBA, GL_UNSIGNED_BYTE, pDst);
+            gl.glTexSubImage3D(GL_TEXTURE_2D_ARRAY, level, 0, 0, pTex->mLayer, dw, dh, 1, GL_RGBA, GL_UNSIGNED_BYTE, pDst);
             pSrc = pDst;
             pDst += (size_t)dw * dh;
             w = dw;
             h = dh;
         }
     }
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
-    pTex->mLevels = levels;
 }
 
 void GLRenderer::FreeTexture(RTexture* pTex)
@@ -1309,10 +1417,9 @@ void GLRenderer::FreeTexture(RTexture* pTex)
     {
         return;
     }
-    Flush();
-    if (mReady && pTex->mId)
+    if (mReady)
     {
-        gl.glDeleteTextures(1, &pTex->mId);
+        ReleaseTexture(pTex);
     }
 #if defined(GTA2GL_KEEP_TEXTURES)
     mTextures.erase(pTex);
@@ -1646,15 +1753,16 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
         state |= RS_NO_TEXTURE;
         pTex = 0;
     }
+    const GLuint id = pTex ? pTex->mId : 0;
     if ((s32)mBatch.size() + count > kMaxBatchVerts)
     {
         Flush();
     }
-    if (mDraws.empty() || pTex != mBatchTex || state != mBatchState)
+    if (mDraws.empty() || id != mBatchTex || state != mBatchState)
     {
-        const BatchDraw draw = {(s32)mBatch.size(), 0, pTex ? pTex->mId : 0, pTex ? pTex->mLevels : 1, state};
+        const BatchDraw draw = {(s32)mBatch.size(), 0, id, pTex ? pTex->mLevels : 1, state};
         mDraws.push_back(draw);
-        mBatchTex = pTex;
+        mBatchTex = id;
         mBatchState = state;
     }
     mDraws.back().mCount += count;
@@ -1669,6 +1777,11 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
         {
             pTri[0].rhw = pTri[1].rhw = pTri[2].rhw = 1.0f;
         }
+    }
+    const f32 layer = pTex ? (f32)pTex->mLayer : 0.0f;
+    for (size_t i = first; i < mBatch.size(); i++)
+    {
+        mBatch[i].layer = layer;
     }
 }
 
@@ -1715,7 +1828,7 @@ void GLRenderer::Flush()
             mFlushSmooth = smooth;
             gl.glUniform1i(mScene[scene].mSmooth, smooth);
         }
-        gl.glBindTexture(GL_TEXTURE_2D, d.mTex ? d.mTex : mWhiteTex);
+        gl.glBindTexture(GL_TEXTURE_2D_ARRAY, d.mTex ? d.mTex : mWhiteTex);
         const u32 state = mOptions.mTextureFilter == 3 && !mSmoothMagnify ? d.mState & ~RS_FILTER_LINEAR : d.mState;
         const bool mipmap = mOptions.Mipmaps() && d.mTex && d.mLevels > 1 && (state & (RS_FILTER_LINEAR | RS_PIXEL_EXACT)) == RS_FILTER_LINEAR;
         ApplyState(mipmap ? state | kStateMipmap : state);
