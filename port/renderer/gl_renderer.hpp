@@ -219,6 +219,15 @@ class GLRenderer : public IRenderer
     s32 mSurfaceH;
     std::vector<u32> mSurfaceRgba;
 
+    // The draws since the last Flush, in order: their vertices one after another in mBatch, uploaded at once.
+    struct BatchDraw
+    {
+        s32 mFirst, mCount;
+        GLuint mTex; // 0 for none
+        s32 mLevels;
+        u32 mState;
+    };
+    std::vector<BatchDraw> mDraws;
     std::vector<RVertex> mBatch;
     RTexture* mBatchTex;
     u32 mBatchState;

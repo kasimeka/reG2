@@ -1254,10 +1254,9 @@ void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32*
     {
         return;
     }
-    if (pTex == mBatchTex)
-    {
-        Flush();
-    }
+    // The draws so far go out before the upload, as the game made them: radeonsi draws a few pixels differently
+    // otherwise, even with draws of other textures only.
+    Flush();
     if (!pTex->mId)
     {
         gl.glGenTextures(1, &pTex->mId);
@@ -1310,11 +1309,7 @@ void GLRenderer::FreeTexture(RTexture* pTex)
     {
         return;
     }
-    if (pTex == mBatchTex)
-    {
-        Flush();
-        mBatchTex = 0;
-    }
+    Flush();
     if (mReady && pTex->mId)
     {
         gl.glDeleteTextures(1, &pTex->mId);
@@ -1651,12 +1646,18 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
         state |= RS_NO_TEXTURE;
         pTex = 0;
     }
-    if (!mBatch.empty() && (pTex != mBatchTex || state != mBatchState || (s32)mBatch.size() + count > kMaxBatchVerts))
+    if ((s32)mBatch.size() + count > kMaxBatchVerts)
     {
         Flush();
     }
-    mBatchTex = pTex;
-    mBatchState = state;
+    if (mDraws.empty() || pTex != mBatchTex || state != mBatchState)
+    {
+        const BatchDraw draw = {(s32)mBatch.size(), 0, pTex ? pTex->mId : 0, pTex ? pTex->mLevels : 1, state};
+        mDraws.push_back(draw);
+        mBatchTex = pTex;
+        mBatchState = state;
+    }
+    mDraws.back().mCount += count;
     const size_t first = mBatch.size();
     mBatch.insert(mBatch.end(), pVerts, pVerts + count);
     // A triangle of one depth interpolates alike at any w; w 1 keeps clip coordinates and 1/w in range for low precision
@@ -1676,6 +1677,8 @@ void GLRenderer::Flush()
     if (mBatch.empty() || !mReady)
     {
         mBatch.clear();
+        mDraws.clear();
+        mBatchTex = 0;
         return;
     }
     const int scene = mProgram && (mOptions.mBloom > 0.0f || mOptions.mPerPixelLighting || mTargetsShadows || mAoStrength > 0.0f) ? 1 : 0;
@@ -1700,25 +1703,29 @@ void GLRenderer::Flush()
         mFlushScale[1] = 2.0f / mLogicalH;
         gl.glUniform2f(mScene[scene].mScale, mFlushScale[0], mFlushScale[1]);
     }
-    const int smooth = mSmoothMagnify ? !(mBatchState & RS_TEXELS)
-                       : mOptions.mTextureFilter == 4 && (mBatchState & RS_FILTER_LINEAR) ? 2
-                                                                                           : 0;
-    if (smooth != mFlushSmooth)
-    {
-        mFlushSmooth = smooth;
-        gl.glUniform1i(mScene[scene].mSmooth, smooth);
-    }
     gl.glBindBuffer(GL_ARRAY_BUFFER, mVbo);
     gl.glBufferData(GL_ARRAY_BUFFER, mBatch.size() * sizeof(RVertex), &mBatch[0], GL_STREAM_DRAW);
-    gl.glBindTexture(GL_TEXTURE_2D, mBatchTex ? mBatchTex->mId : mWhiteTex);
-    const u32 state = mOptions.mTextureFilter == 3 && !mSmoothMagnify ? mBatchState & ~RS_FILTER_LINEAR : mBatchState;
-    const bool mipmap = mOptions.Mipmaps() && mBatchTex && mBatchTex->mLevels > 1 &&
-                        (state & (RS_FILTER_LINEAR | RS_PIXEL_EXACT)) == RS_FILTER_LINEAR;
-    ApplyState(mipmap ? state | kStateMipmap : state);
-    gl.glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mBatch.size());
-    mDrawCalls++;
+    for (const BatchDraw& d : mDraws)
+    {
+        const int smooth = mSmoothMagnify ? !(d.mState & RS_TEXELS)
+                           : mOptions.mTextureFilter == 4 && (d.mState & RS_FILTER_LINEAR) ? 2
+                                                                                            : 0;
+        if (smooth != mFlushSmooth)
+        {
+            mFlushSmooth = smooth;
+            gl.glUniform1i(mScene[scene].mSmooth, smooth);
+        }
+        gl.glBindTexture(GL_TEXTURE_2D, d.mTex ? d.mTex : mWhiteTex);
+        const u32 state = mOptions.mTextureFilter == 3 && !mSmoothMagnify ? d.mState & ~RS_FILTER_LINEAR : d.mState;
+        const bool mipmap = mOptions.Mipmaps() && d.mTex && d.mLevels > 1 && (state & (RS_FILTER_LINEAR | RS_PIXEL_EXACT)) == RS_FILTER_LINEAR;
+        ApplyState(mipmap ? state | kStateMipmap : state);
+        gl.glDrawArrays(GL_TRIANGLES, d.mFirst, (GLsizei)d.mCount);
+        mDrawCalls++;
+    }
     mVertices += (u32)mBatch.size();
     mBatch.clear();
+    mDraws.clear();
+    mBatchTex = 0;
 }
 
 void GLRenderer::DrawFullscreen()
