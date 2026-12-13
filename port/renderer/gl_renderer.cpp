@@ -1,6 +1,7 @@
 #include "gl_renderer.hpp"
 #include <algorithm>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
@@ -713,6 +714,22 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     }
     ApplyTextureFilter();
     gl.glGetIntegerv(GL_MAX_SAMPLES, &mMaxSamples);
+    if (const char* pTimer = getenv("GTA2GL_GPU_TIME"))
+    {
+        PFNGENQUERIES genQueries = reinterpret_cast<PFNGENQUERIES>(loader("glGenQueries"));
+        mBeginQuery = reinterpret_cast<PFNBEGINQUERY>(loader("glBeginQuery"));
+        mEndQuery = reinterpret_cast<PFNENDQUERY>(loader("glEndQuery"));
+        mGetQueryObjectui64 = reinterpret_cast<PFNGETQUERYOBJECTUI64>(loader("glGetQueryObjectui64v"));
+        if (!mGetQueryObjectui64)
+        {
+            mGetQueryObjectui64 = reinterpret_cast<PFNGETQUERYOBJECTUI64>(loader("glGetQueryObjectui64vEXT"));
+        }
+        if (genQueries && mBeginQuery && mEndQuery && mGetQueryObjectui64)
+        {
+            genQueries(12, &mTimers[0][0]);
+            mTimerInterval = atoi(pTimer) > 0 ? atoi(pTimer) : 60;
+        }
+    }
 
     const u32 white = 0xFFFFFFFFu;
     gl.glGenTextures(1, &mWhiteTex);
@@ -740,6 +757,45 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     CreateTargets();
     Clear(0, 0, 0, 0, 0, 0, 0);
     return true;
+}
+
+void GLRenderer::TimerMark(int phase)
+{
+    const GLenum kTimeElapsed = 0x88BF;
+    if (!mTimerInterval)
+    {
+        return;
+    }
+    if (mTimerPhase >= 0)
+    {
+        mEndQuery(kTimeElapsed);
+    }
+    if (phase == 0)
+    {
+        // A new frame: the results of the one three frames back are ready.
+        mTimerFrame++;
+        if (mTimerFrame > 4)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                unsigned long long ns = 0;
+                mGetQueryObjectui64(mTimers[mTimerFrame & 3][i], 0x8866 /* GL_QUERY_RESULT */, &ns);
+                mTimerSum[i] += ns * 1e-6;
+            }
+            if (++mTimerCount == (u32)mTimerInterval)
+            {
+                fprintf(stderr, "gputime scene %.3f post %.3f present %.3f ms (%dx%d)\n", mTimerSum[0] / mTimerCount,
+                        mTimerSum[1] / mTimerCount, mTimerSum[2] / mTimerCount, mTargetW, mTargetH);
+                mTimerSum[0] = mTimerSum[1] = mTimerSum[2] = 0.0;
+                mTimerCount = 0;
+            }
+        }
+    }
+    mTimerPhase = phase;
+    if (phase >= 0)
+    {
+        mBeginQuery(kTimeElapsed, mTimers[mTimerFrame & 3][phase]);
+    }
 }
 
 void GLRenderer::ThrottleFrames()
@@ -1693,6 +1749,7 @@ void GLRenderer::FinishFrame()
         return;
     }
     Flush();
+    TimerMark(1);
     // A clip left set must not cut the frame's own passes.
     mClipping = false;
     ApplyClip();
@@ -1754,6 +1811,7 @@ void GLRenderer::Present(s32 drawableW, s32 drawableH)
         return;
     }
     Flush();
+    TimerMark(2);
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     gl.glViewport(0, 0, drawableW, drawableH);
     gl.glClearColor(0, 0, 0, 1);
@@ -1777,6 +1835,7 @@ void GLRenderer::Present(s32 drawableW, s32 drawableH)
     gl.glBindSampler(0, exact ? mSamplerNearest : mSamplerLinear);
     gl.glDisable(GL_BLEND);
     DrawFullscreen();
+    TimerMark(0);
     mStateValid = false;
     if (drawableW != mDrawableW || drawableH != mDrawableH)
     {

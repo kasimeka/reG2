@@ -278,4 +278,21 @@ class GLRenderer : public IRenderer
     s32 mHeatW = 0;
     s32 mHeatH = 0;
     GLint mUniHeatScale = -1;
+
+    // GTA2GL_GPU_TIME=<frames>: the GPU's time in the scene, the post passes and the present, averaged over that many
+    // frames, on stderr (timer queries, EXT_disjoint_timer_query on GLES).
+    void TimerMark(int phase);
+    typedef void (APIENTRY* PFNGENQUERIES)(GLsizei, GLuint*);
+    typedef void (APIENTRY* PFNBEGINQUERY)(GLenum, GLuint);
+    typedef void (APIENTRY* PFNENDQUERY)(GLenum);
+    typedef void (APIENTRY* PFNGETQUERYOBJECTUI64)(GLuint, GLenum, unsigned long long*);
+    PFNBEGINQUERY mBeginQuery = NULL;
+    PFNENDQUERY mEndQuery = NULL;
+    PFNGETQUERYOBJECTUI64 mGetQueryObjectui64 = NULL;
+    s32 mTimerInterval = 0;
+    GLuint mTimers[4][3] = {};
+    int mTimerPhase = -1;
+    u32 mTimerFrame = 0;
+    double mTimerSum[3] = {0.0, 0.0, 0.0};
+    u32 mTimerCount = 0;
 };
