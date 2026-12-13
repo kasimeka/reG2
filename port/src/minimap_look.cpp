@@ -634,8 +634,9 @@ void DrawLensMap(const View& v, Slot slot)
         p[2] = (v.mPlayerX + sx * f / ppb) / kMapBlocks;
         p[3] = (v.mPlayerY + sy * f / ppb) / kMapBlocks;
     };
-    // Each corner of the mesh shown through the lens once, then each cell's two triangles from its corners.
-    const s32 kRings = 10, kSides = 48, kCells = 16;
+    // Each corner of the mesh shown through the lens once, then each cell's two triangles from its corners. Without
+    // a lens the map is flat on screen: a disc needs no rings inside its edge.
+    const s32 kRings = k > 0.0f ? 10 : 1, kSides = 48, kCells = 16;
     const s32 across = v.mRound ? kSides : kCells, down = v.mRound ? kRings : kCells;
     std::vector<f32> corners(static_cast<size_t>(across + 1) * (down + 1) * 4);
     // Rings round the middle, the last a little past the hole to slide under the frame.
@@ -656,7 +657,8 @@ void DrawLensMap(const View& v, Slot slot)
             }
         }
     }
-    const s32 count = across * down * 6;
+    // The innermost ring's cells are triangles: their second half, between two corners at the middle, is left out.
+    const s32 count = across * down * 6 - (v.mRound ? across * 3 : 0);
     std::vector<f32> xyuv(static_cast<size_t>(count) * 4);
     f32* pOut = xyuv.data();
     for (s32 j = 0; j < down; j++)
@@ -665,9 +667,10 @@ void DrawLensMap(const View& v, Slot slot)
         {
             // A ring's cell goes out then round, a square cell across then down.
             const s32 q[4][2] = {{i, j}, {v.mRound ? i : i + 1, v.mRound ? j + 1 : j}, {i + 1, j + 1}, {v.mRound ? i + 1 : i, v.mRound ? j : j + 1}};
-            for (s32 c : {0, 1, 2, 0, 2, 3})
+            const s32 corners6[6] = {0, 1, 2, 0, 2, 3};
+            for (s32 c = 0; c < (v.mRound && j == 0 ? 3 : 6); c++)
             {
-                memcpy(pOut, &corners[(static_cast<size_t>(q[c][1]) * (across + 1) + q[c][0]) * 4], 4 * sizeof(f32));
+                memcpy(pOut, &corners[(static_cast<size_t>(q[corners6[c]][1]) * (across + 1) + q[corners6[c]][0]) * 4], 4 * sizeof(f32));
                 pOut += 4;
             }
         }
