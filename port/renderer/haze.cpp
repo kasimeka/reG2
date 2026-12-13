@@ -318,7 +318,7 @@ void GLRenderer::DrawHaze(const RHazeParams& params)
     BlitColour(ms ? mMsColour[0] : mFboTex, ms, mHazeTex, c0, r0, c1, r1);
     if (mTargetsShadows)
     {
-        // The soft shadows are applied at the end of the frame (ApplyShadows): their mask is distorted too.
+        // The soft shadows are applied at the end of the frame (the final pass, Compose): their mask is distorted too.
         BlitColour(ms ? mMsColour[2] : mShadowTex, ms, mHazeMaskTex, c0, r0, c1, r1);
     }
 
