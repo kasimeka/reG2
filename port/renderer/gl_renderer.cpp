@@ -33,10 +33,13 @@ const char* kFaithfulVS =
 // bilinear alpha crosses one half, so magnified glyphs are neither blurred nor blocky. Opaque
 // texels get the plain bilinear sample.
 // uSmooth 2 (SHARP BILINEAR): each texel's centre sampled as is, blended only over a screen pixel at its edges.
+// uSmooth 0: the plain sample, without the others' cost.
 #define SMOOTH_SAMPLE \
     "uniform int uSmooth;\n" \
     "vec4 SmoothSample(vec2 uv)\n" \
     "{\n" \
+    "    if (uSmooth == 0)\n" \
+    "        return texture(uTex, uv);\n" \
     "    vec2 size = vec2(textureSize(uTex, 0));\n" \
     "    vec2 p = uv * size - 0.5;\n" \
     "    vec2 fw = max(fwidth(p), vec2(1e-6));\n" \
