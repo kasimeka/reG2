@@ -742,6 +742,16 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
             mMaxAnisotropy = (f32)(maxAnisotropy < 16 ? maxAnisotropy : 16);
         }
     }
+    // OpenGL ES 3.0 and OpenGL 4.3 have it; GLX hands out an address for any name.
+    GLint major = 0;
+    gl.glGetIntegerv(GL_MAJOR_VERSION, &major);
+    GLint minor = 0;
+    gl.glGetIntegerv(GL_MINOR_VERSION, &minor);
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    if ((pVersion && !strncmp(pVersion, "OpenGL ES", 9)) || major > 4 || (major == 4 && minor >= 3))
+    {
+        mInvalidateFramebuffer = reinterpret_cast<PFNINVALIDATEFRAMEBUFFER>(loader("glInvalidateFramebuffer"));
+    }
     ApplyTextureFilter();
     gl.glGetIntegerv(GL_MAX_SAMPLES, &mMaxSamples);
 
@@ -1091,6 +1101,16 @@ void GLRenderer::BindTarget()
 {
     gl.glBindFramebuffer(GL_FRAMEBUFFER, mTargetsSamples ? mMsFbo : mFbo);
     gl.glViewport(0, 0, mTargetW, mTargetH);
+    if (mNewFrame)
+    {
+        // The game draws every pixel of its frames without clearing: a tiler's GPU need not load the last frame's.
+        mNewFrame = false;
+        if (mInvalidateFramebuffer)
+        {
+            const GLenum colour = GL_COLOR_ATTACHMENT0;
+            mInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
+        }
+    }
     if (mShadowClearPending)
     {
         // The last frame's mask, read by its final pass: cleared as the next frame's drawing starts, which a tiler
@@ -1816,6 +1836,7 @@ void GLRenderer::Present(s32 drawableW, s32 drawableH)
         DrawFullscreen();
     }
     mStateValid = false;
+    mNewFrame = true;
     if (drawableW != mDrawableW || drawableH != mDrawableH)
     {
         mDrawableW = drawableW;

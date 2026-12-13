@@ -156,6 +156,10 @@ class GLRenderer : public IRenderer
     bool mImplicitResolve = false;
     typedef void (APIENTRY* PFNFRAMEBUFFERTEXTURE2DMULTISAMPLE)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
     PFNFRAMEBUFFERTEXTURE2DMULTISAMPLE mFramebufferTexture2DMultisample = NULL;
+    typedef void (APIENTRY* PFNINVALIDATEFRAMEBUFFER)(GLenum, GLsizei, const GLenum*);
+    PFNINVALIDATEFRAMEBUFFER mInvalidateFramebuffer = NULL;
+    // Set by Present: the next BindTarget starts a frame.
+    bool mNewFrame = false;
     s32 mMaxSamples;
 
     // Scene programs: 0 faithful, 1 enhanced (bloom output, per pixel lighting).
