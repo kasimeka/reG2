@@ -498,7 +498,7 @@ bool OffScreen(const View& v, f32 rhw, f32 x, f32 y)
 
 void Hit(Car* pCar, Char* pChar, const Fix16_Point& impact)
 {
-    if (gPortNoDraw || !pCar || !pChar || !pChar->mpPed || !pChar->mSpritePtr || !pCar->mCarSprite || !gGtx_0x106C)
+    if (!PortSettings::BloodEffects() || gPortNoDraw || !pCar || !pChar || !pChar->mpPed || !pChar->mSpritePtr || !pCar->mCarSprite || !gGtx_0x106C)
     {
         return;
     }
@@ -624,7 +624,7 @@ void Clean(Car* pCar)
 
 void Pool(Fix16 x, Fix16 y)
 {
-    if (gPortNoDraw)
+    if (!PortSettings::BloodEffects() || gPortNoDraw)
     {
         return;
     }
@@ -727,7 +727,7 @@ void Feet(Sprite* pSprite)
 
 void Spatter(const Sprite* pDrop, s32 id, Fix16 slowX, Fix16 slowY)
 {
-    if (gPortNoDraw || id % 3 != 0 || !gMap_0x370 || !pDrop)
+    if (!PortSettings::BloodEffects() || gPortNoDraw || id % 3 != 0 || !gMap_0x370 || !pDrop)
     {
         return;
     }

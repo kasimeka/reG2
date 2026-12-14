@@ -1456,7 +1456,8 @@ bool Autosave()
 
 bool Minimap()
 {
-    return Screen(kMinimap) != 0;
+    // Test build for issue 168: forced off whatever the saved setting.
+    return false;
 }
 
 bool MinimapOnly()
@@ -1629,12 +1630,14 @@ bool FireEffects()
 
 bool GunEffects()
 {
-    return Screen(kGunEffects) != 0;
+    // Test build for issue 168: forced off whatever the saved setting.
+    return false;
 }
 
 bool BloodEffects()
 {
-    return Screen(kBloodEffects) != 0;
+    // Test build for issue 168: forced off whatever the saved setting.
+    return false;
 }
 
 // The original's max_frame_rate is not read: off, it ran the game as fast as the machine.
