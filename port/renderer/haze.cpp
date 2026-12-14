@@ -160,15 +160,15 @@ void GLRenderer::AddHeat(const RVertex* pVerts, s32 count, RTexture* pTex, f32 l
     const s32 first = (s32)mHeatVerts.size();
     for (s32 i = 0; i < count; i++)
     {
-        const HeatVertex v = {pVerts[i].x, pVerts[i].y, pVerts[i].u, pVerts[i].v, heat, (f32)pTex->mLayer};
+        const HeatVertex v = {pVerts[i].x, pVerts[i].y, pVerts[i].u, pVerts[i].v, heat, (f32)pTex->DrawLayer()};
         mHeatVerts.push_back(v);
     }
-    if (!mHeatDraws.empty() && mHeatDraws.back().mTex == pTex->mId)
+    if (!mHeatDraws.empty() && mHeatDraws.back().mTex == pTex->DrawId())
     {
         mHeatDraws.back().mCount += count;
         return;
     }
-    const HeatDraw draw = {pTex->mId, first, count};
+    const HeatDraw draw = {pTex->DrawId(), first, count};
     mHeatDraws.push_back(draw);
 }
 

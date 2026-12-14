@@ -737,6 +737,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     gl.glSamplerParameteri(mSamplerMip, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     GLint numExtensions = 0;
     gl.glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
+    const char* pCopyImage = NULL;
     for (GLint i = 0; i < numExtensions; i++)
     {
         const char* pName = reinterpret_cast<const char*>(gl.glGetStringi(GL_EXTENSIONS, i));
@@ -745,6 +746,14 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         {
             mFramebufferTexture2DMultisample =
                 reinterpret_cast<PFNFRAMEBUFFERTEXTURE2DMULTISAMPLE>(loader("glFramebufferTexture2DMultisampleEXT"));
+        }
+        if (pName && (!strcmp(pName, "GL_EXT_copy_image") || !strcmp(pName, "GL_OES_copy_image")))
+        {
+            pCopyImage = pName[3] == 'E' ? "glCopyImageSubDataEXT" : "glCopyImageSubDataOES";
+        }
+        if (pName && !strcmp(pName, "GL_ARB_copy_image"))
+        {
+            pCopyImage = "glCopyImageSubData";
         }
         if (pName && (!strcmp(pName, "GL_EXT_texture_filter_anisotropic") || !strcmp(pName, "GL_ARB_texture_filter_anisotropic")))
         {
@@ -759,10 +768,16 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     GLint minor = 0;
     gl.glGetIntegerv(GL_MINOR_VERSION, &minor);
     const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
-    if ((pVersion && !strncmp(pVersion, "OpenGL ES", 9)) || major > 4 || (major == 4 && minor >= 3))
+    const bool es = pVersion && !strncmp(pVersion, "OpenGL ES", 9);
+    if (es || major * 10 + minor >= 43)
     {
         mInvalidateFramebuffer = reinterpret_cast<PFNINVALIDATEFRAMEBUFFER>(loader("glInvalidateFramebuffer"));
     }
+    if (major * 10 + minor >= (es ? 32 : 43))
+    {
+        pCopyImage = "glCopyImageSubData";
+    }
+    mCopyImageSubData = pCopyImage ? reinterpret_cast<PFNCOPYIMAGESUBDATA>(loader(pCopyImage)) : NULL;
     ApplyTextureFilter();
     gl.glGetIntegerv(GL_MAX_SAMPLES, &mMaxSamples);
 
@@ -835,6 +850,7 @@ void GLRenderer::Shutdown()
     gl.glDeleteFramebuffers(2, mBlitFbo);
     gl.glDeleteSamplers(1, &mSamplerMip);
     gl.glDeleteTextures(1, &mWhiteTex);
+    CopyStagedTextures();
     for (const TexPool& pool : mPools)
     {
         for (const TexChunk& chunk : pool.mChunks)
@@ -1186,6 +1202,7 @@ RTexture* GLRenderer::CreateTexture()
     pTex->mLayer = 0;
     pTex->mPool = -1;
     pTex->mChunk = 0;
+    pTex->mStage = 0;
     pTex->mWidth = 0;
     pTex->mHeight = 0;
     pTex->mLevels = 1;
@@ -1220,7 +1237,7 @@ void GLRenderer::RestoreTextures()
 // A pool's arrays hold kPoolChunkBytes of base level each, up to 256 layers.
 const s32 kPoolChunkBytes = 4 << 20;
 
-void GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled)
+bool GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled)
 {
     pTex->mWidth = width;
     pTex->mHeight = height;
@@ -1255,7 +1272,7 @@ void GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels,
             pTex->mId = pool.mChunks[c].mId;
             pTex->mLayer = pool.mChunks[c].mFree.back();
             pool.mChunks[c].mFree.pop_back();
-            return;
+            return false;
         }
         layers = pool.mLayers;
         TexChunk chunk;
@@ -1278,6 +1295,7 @@ void GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels,
         gl.glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, w, h, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     }
     gl.glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, levels - 1);
+    return true;
 }
 
 void GLRenderer::ReleaseTexture(RTexture* pTex)
@@ -1288,6 +1306,7 @@ void GLRenderer::ReleaseTexture(RTexture* pTex)
     }
     // A draw waiting for Flush may sample the layer or array.
     Flush();
+    DropStage(pTex);
     if (pTex->mPool >= 0)
     {
         mPools[pTex->mPool].mChunks[pTex->mChunk].mFree.push_back(pTex->mLayer);
@@ -1327,13 +1346,39 @@ void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32*
         }
     }
     const bool pooled = mipmaps != RMIP_NONE && width == height && width >= 8 && width <= 256 && !(width & (width - 1));
+    bool fresh = false;
     if (!pTex->mId || pTex->mWidth != width || pTex->mHeight != height || pTex->mLevels != levels || (pTex->mPool >= 0) != pooled)
     {
         ReleaseTexture(pTex);
-        AllocTexture(pTex, width, height, levels, pooled);
+        fresh = AllocTexture(pTex, width, height, levels, pooled);
     }
-    gl.glBindTexture(GL_TEXTURE_2D_ARRAY, pTex->mId);
-    gl.glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, pTex->mLayer, width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE, pRgba);
+    // A write into an array that frames in flight may still sample can wait for them: the upload goes to an array of
+    // its own.
+    const bool stage = !fresh && mCopyImageSubData;
+    if (stage)
+    {
+        DropStage(pTex);
+        gl.glGenTextures(1, &pTex->mStage);
+        mStages.push_back({pTex, pTex->mStage});
+        gl.glBindTexture(GL_TEXTURE_2D_ARRAY, pTex->mStage);
+        gl.glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, levels - 1);
+    }
+    else
+    {
+        gl.glBindTexture(GL_TEXTURE_2D_ARRAY, pTex->mId);
+    }
+    auto upload = [&](s32 level, s32 w, s32 h, const u32* pLevel)
+    {
+        if (stage)
+        {
+            gl.glTexImage3D(GL_TEXTURE_2D_ARRAY, level, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pLevel);
+        }
+        else
+        {
+            gl.glTexSubImage3D(GL_TEXTURE_2D_ARRAY, level, 0, 0, pTex->mLayer, w, h, 1, GL_RGBA, GL_UNSIGNED_BYTE, pLevel);
+        }
+    };
+    upload(0, width, height, pRgba);
     if (levels > 1)
     {
         // The levels below the base hold about a third of its texels; the margin covers thin sizes.
@@ -1346,13 +1391,44 @@ void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32*
             const s32 dw = w > 1 ? w / 2 : 1;
             const s32 dh = h > 1 ? h / 2 : 1;
             Downsample(pSrc, w, h, pDst, dw, dh, mipmaps == RMIP_ALPHA);
-            gl.glTexSubImage3D(GL_TEXTURE_2D_ARRAY, level, 0, 0, pTex->mLayer, dw, dh, 1, GL_RGBA, GL_UNSIGNED_BYTE, pDst);
+            upload(level, dw, dh, pDst);
             pSrc = pDst;
             pDst += (size_t)dw * dh;
             w = dw;
             h = dh;
         }
     }
+}
+
+void GLRenderer::DropStage(RTexture* pTex)
+{
+    for (Stage& s : mStages)
+    {
+        if (s.mTex == pTex)
+        {
+            s.mTex = NULL;
+        }
+    }
+    pTex->mStage = 0;
+}
+
+// After the scene, so that a tiling GPU need not interrupt its pass. Blits instead left the layers black on a driver.
+void GLRenderer::CopyStagedTextures()
+{
+    for (const Stage& s : mStages)
+    {
+        for (s32 l = 0; s.mTex && l < s.mTex->mLevels; l++)
+        {
+            mCopyImageSubData(s.mId, GL_TEXTURE_2D_ARRAY, l, 0, 0, 0, s.mTex->mId, GL_TEXTURE_2D_ARRAY, l, 0, 0, s.mTex->mLayer,
+                              std::max(s.mTex->mWidth >> l, 1), std::max(s.mTex->mHeight >> l, 1), 1);
+        }
+        if (s.mTex)
+        {
+            s.mTex->mStage = 0;
+        }
+        gl.glDeleteTextures(1, &s.mId);
+    }
+    mStages.clear();
 }
 
 void GLRenderer::FreeTexture(RTexture* pTex)
@@ -1697,7 +1773,7 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
         state |= RS_NO_TEXTURE;
         pTex = 0;
     }
-    const GLuint id = pTex ? pTex->mId : 0;
+    const GLuint id = pTex ? pTex->DrawId() : 0;
     if ((s32)mBatch.size() + count > kMaxBatchVerts)
     {
         Flush();
@@ -1722,7 +1798,7 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
             pTri[0].rhw = pTri[1].rhw = pTri[2].rhw = 1.0f;
         }
     }
-    const f32 layer = pTex ? (f32)pTex->mLayer : 0.0f;
+    const f32 layer = pTex ? (f32)pTex->DrawLayer() : 0.0f;
     for (size_t i = first; i < mBatch.size(); i++)
     {
         mBatch[i].layer = layer;
@@ -1854,6 +1930,7 @@ void GLRenderer::FinishFrame()
     mClipping = false;
     ApplyClip();
     ResolveMultisample();
+    CopyStagedTextures();
     // The shadow mask and the bloom are applied by the final pass (Compose), as the frame is presented.
     mComposeShadows = mTargetsShadows;
     mShadowClearPending = mTargetsShadows;

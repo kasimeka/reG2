@@ -24,6 +24,9 @@ struct RTexture
     s32 mWidth;
     s32 mHeight;
     s32 mLevels; // mip levels uploaded, 1 for the base level only
+    GLuint mStage; // the last upload in an array of its own until FinishFrame copies it into the layer, 0 for none
+    GLuint DrawId() const { return mStage ? mStage : mId; }
+    s32 DrawLayer() const { return mStage ? 0 : mLayer; }
 #if defined(GTA2GL_KEEP_TEXTURES)
     std::vector<u32> mCopy; // the last upload
     RMipmaps mMipmaps;
@@ -163,6 +166,8 @@ class GLRenderer : public IRenderer
     PFNFRAMEBUFFERTEXTURE2DMULTISAMPLE mFramebufferTexture2DMultisample = NULL;
     typedef void (APIENTRY* PFNINVALIDATEFRAMEBUFFER)(GLenum, GLsizei, const GLenum*);
     PFNINVALIDATEFRAMEBUFFER mInvalidateFramebuffer = NULL;
+    typedef void (APIENTRY* PFNCOPYIMAGESUBDATA)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei);
+    PFNCOPYIMAGESUBDATA mCopyImageSubData = NULL; // NULL without: uploads go straight to their layer
     // Set by Present: the next BindTarget starts a frame.
     bool mNewFrame = false;
     s32 mMaxSamples;
@@ -230,8 +235,18 @@ class GLRenderer : public IRenderer
     };
     std::vector<TexPool> mPools;
     GLint mMaxLayers = 256;
-    void AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled);
+    // True when it made new storage, which no draw has used yet.
+    bool AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled);
     void ReleaseTexture(RTexture* pTex);
+    // The frame's stages, deleted by FinishFrame; mTex NULL once the texture no longer uses it.
+    struct Stage
+    {
+        RTexture* mTex;
+        GLuint mId;
+    };
+    std::vector<Stage> mStages;
+    void DropStage(RTexture* pTex);
+    void CopyStagedTextures();
     GLuint mWhiteTex;
     GLuint mSurfaceTex;
     s32 mSurfaceW;
