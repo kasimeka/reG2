@@ -1735,7 +1735,6 @@ void GLRenderer::SetLights(const RLight* pLights, s32 count, const f32* pAmbient
     // The block's three arrays, each mMaxLights long.
     static f32 data[kMaxLights * 12];
     const s32 max = mMaxLights;
-    memset(data, 0, sizeof(data));
     for (s32 i = 0; i < count; i++)
     {
         const RLight& l = pLights[i];
@@ -1750,7 +1749,11 @@ void GLRenderer::SetLights(const RLight* pLights, s32 count, const f32* pAmbient
     if (max > 0)
     {
         gl.glBindBuffer(GL_UNIFORM_BUFFER, mLightUbo);
-        gl.glBufferSubData(GL_UNIFORM_BUFFER, 0, max * 48, data);
+        // Only the lights given: the shader reads none past count (its lists and grid index them).
+        for (s32 a = 0; a < 3 && count > 0; a++)
+        {
+            gl.glBufferSubData(GL_UNIFORM_BUFFER, a * max * 16, count * 16, &data[a * max * 4]);
+        }
         BinLights(pLights, count);
     }
     mNumLights = count;
