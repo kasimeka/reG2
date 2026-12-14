@@ -3,6 +3,7 @@
 #include "port_exports.hpp"
 #include "cmdlog.hpp"
 #include "renderer.hpp"
+#include <algorithm>
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
@@ -155,6 +156,8 @@ u32 gOptionsGeneration = ~0u;
 u32 gTextureEpoch;  // bumped when every texture has to be converted again
 bool gLightsDirty = true;
 std::vector<u32> gConvertBuffer;
+// Textures converted at the next scene (port_PreloadTexture).
+std::vector<STexture*> gPreload;
 
 // The original keeps textures in square cache slots of 8..256 texels (0xe107e0), with the last column
 // and row repeated once; UVs are normalised by the slot size. Same here, so UVs match bit for bit.
@@ -1053,6 +1056,11 @@ GBH_EXPORT void GTA2_CC gbh_BeginScene()
     gGlobals.mNumPolysDrawn = 0;
     gSceneCount++;
     SyncOptions();
+    for (size_t i = 0; i < gPreload.size(); i++)
+    {
+        Resolve(gPreload[i], kAlpha);
+    }
+    gPreload.clear();
 #if defined(__i386__)
     if (gTraceScene && gSceneCount == gTraceScene)
     {
@@ -1227,6 +1235,7 @@ GBH_EXPORT void GTA2_CC gbh_FreeTexture(STexture* pTexture)
     {
         return;
     }
+    gPreload.erase(std::remove(gPreload.begin(), gPreload.end(), pTexture), gPreload.end());
     TexData* pData = Data(pTexture);
     if (pData)
     {
@@ -1609,6 +1618,13 @@ RTexture* gParticleTextures[kNumParticleTextures];
 u32 gParticleVersions[kNumParticleTextures];
 IRenderer* gParticleTexturesOwner;
 } // namespace
+
+// Converted at the next scene rather than on its first draw, as draws with alpha take it: the render options reach
+// the renderer only as the frame loop starts, and a change would convert it again.
+void port_PreloadTexture(STexture* pTexture)
+{
+    gPreload.push_back(pTexture);
+}
 
 // Quads of a particle texture uploaded from pRgba (RGBA8, top row first) the first time and again when its version
 // changes: per quad, four corners of
