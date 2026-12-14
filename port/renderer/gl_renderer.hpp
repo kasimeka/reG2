@@ -103,6 +103,7 @@ class GLRenderer : public IRenderer
     void SetClipRect(f32 left, f32 top, f32 right, f32 bottom);
     // The clip SetClipRect asked for, set again after Clear's own.
     void ApplyClip();
+    void ApplyClipRect(bool clipping, const f32* pRect);
     u32 GetDrawCallCount() const { return mDrawCalls; }
     u32 GetUploadCount() const { return mUploads; }
     u32 GetVertexCount() const { return mVertices; }
@@ -261,8 +262,17 @@ class GLRenderer : public IRenderer
         GLuint mTex; // 0 for none
         s32 mLevels;
         u32 mState;
+        s32 mClip; // in mClips
     };
     std::vector<BatchDraw> mDraws;
+    // The clips of the draws since the last Flush, applied as they are drawn: a clip change needs no Flush.
+    struct BatchClip
+    {
+        bool mClipping;
+        f32 mRect[4];
+    };
+    std::vector<BatchClip> mClips;
+    s32 mBatchClip = -1; // the current clip's entry in mClips, -1 before its first draw
     std::vector<RVertex> mBatch;
     GLuint mBatchTex; // array texture of the last draw, 0 for none
     u32 mBatchState;

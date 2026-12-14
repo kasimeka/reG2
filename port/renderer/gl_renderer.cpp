@@ -1483,18 +1483,26 @@ void GLRenderer::SetClipRect(f32 left, f32 top, f32 right, f32 bottom)
     {
         return;
     }
-    Flush();
     mClipping = left > 0 || top > 0 || right < mLogicalW || bottom < mLogicalH;
     mClip[0] = left;
     mClip[1] = top;
     mClip[2] = right;
     mClip[3] = bottom;
-    ApplyClip();
+    mBatchClip = -1;
+    if (mBatch.empty())
+    {
+        ApplyClip();
+    }
 }
 
 void GLRenderer::ApplyClip()
 {
-    if (!mClipping)
+    ApplyClipRect(mClipping, mClip);
+}
+
+void GLRenderer::ApplyClipRect(bool clipping, const f32* pRect)
+{
+    if (!clipping)
     {
         gl.glDisable(GL_SCISSOR_TEST);
         return;
@@ -1502,8 +1510,8 @@ void GLRenderer::ApplyClip()
     const f32 sx = (f32)mTargetW / mLogicalW;
     const f32 sy = (f32)mTargetH / mLogicalH;
     // Rounded outward: every pixel the rectangle touches stays drawable.
-    const GLint x0 = (GLint)floorf(mClip[0] * sx), y0 = (GLint)floorf(mClip[1] * sy);
-    const GLint x1 = (GLint)ceilf(mClip[2] * sx), y1 = (GLint)ceilf(mClip[3] * sy);
+    const GLint x0 = (GLint)floorf(pRect[0] * sx), y0 = (GLint)floorf(pRect[1] * sy);
+    const GLint x1 = (GLint)ceilf(pRect[2] * sx), y1 = (GLint)ceilf(pRect[3] * sy);
     gl.glEnable(GL_SCISSOR_TEST);
     gl.glScissor(x0, y0, x1 - x0, y1 - y0);
 }
@@ -1794,9 +1802,15 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
     {
         Flush();
     }
-    if (mDraws.empty() || id != mBatchTex || state != mBatchState)
+    if (mBatchClip < 0)
     {
-        const BatchDraw draw = {(s32)mBatch.size(), 0, id, pTex ? pTex->mLevels : 1, state};
+        const BatchClip clip = {mClipping, {mClip[0], mClip[1], mClip[2], mClip[3]}};
+        mClips.push_back(clip);
+        mBatchClip = (s32)mClips.size() - 1;
+    }
+    if (mDraws.empty() || id != mBatchTex || state != mBatchState || mDraws.back().mClip != mBatchClip)
+    {
+        const BatchDraw draw = {(s32)mBatch.size(), 0, id, pTex ? pTex->mLevels : 1, state, mBatchClip};
         mDraws.push_back(draw);
         mBatchTex = id;
         mBatchState = state;
@@ -1827,6 +1841,8 @@ void GLRenderer::Flush()
     {
         mBatch.clear();
         mDraws.clear();
+        mClips.clear();
+        mBatchClip = -1;
         mBatchTex = 0;
         return;
     }
@@ -1854,8 +1870,14 @@ void GLRenderer::Flush()
     }
     gl.glBindBuffer(GL_ARRAY_BUFFER, mVbo);
     gl.glBufferData(GL_ARRAY_BUFFER, mBatch.size() * sizeof(RVertex), &mBatch[0], GL_STREAM_DRAW);
+    s32 appliedClip = -1;
     for (const BatchDraw& d : mDraws)
     {
+        if (d.mClip != appliedClip)
+        {
+            appliedClip = d.mClip;
+            ApplyClipRect(mClips[d.mClip].mClipping, mClips[d.mClip].mRect);
+        }
         const int smooth = mSmoothMagnify ? !(d.mState & RS_TEXELS)
                            : mOptions.mTextureFilter == 4 && (d.mState & RS_FILTER_LINEAR) ? 2
                                                                                             : 0;
@@ -1872,8 +1894,16 @@ void GLRenderer::Flush()
         mDrawCalls++;
     }
     mVertices += (u32)mBatch.size();
+    // GL's clip as SetClipRect last asked, for what draws next without a batch.
+    const BatchClip& last = mClips[appliedClip];
+    if (last.mClipping != mClipping || (mClipping && memcmp(last.mRect, mClip, sizeof(mClip)) != 0))
+    {
+        ApplyClip();
+    }
     mBatch.clear();
     mDraws.clear();
+    mClips.clear();
+    mBatchClip = -1;
     mBatchTex = 0;
 }
 
