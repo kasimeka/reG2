@@ -319,6 +319,8 @@ const char* kSceneFS =
     "#else\n"
     "    vec4 t = uUseTex != 0 ? SmoothSample(uv) : vec4(1.0);\n"
     "    vec4 c = vCol;\n"
+    // A tinted particle is alpha blended: where its texture is transparent it changes no target.
+    "    if (vLit > 1.5 && t.a == 0.0) discard;\n"
     "    float ao = uAo > 0.0 && vAo > 0.0 ? Occlusion(worldDx, worldDy) : 1.0;\n"
     "    if (PIXEL_LIT)\n"
     "    {\n"
