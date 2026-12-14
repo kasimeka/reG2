@@ -803,6 +803,11 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         for (s32 i = 0; i < count; i++)
         {
             unlit[i] = pVerts[i].diff;
+            // The shader lights it from the unlit colour: the lit one goes unused, the occlusion share need only be over 0.
+            if (perPixel)
+            {
+                continue;
+            }
             if (flags & FLAG_TINTED)
             {
                 const u32 light = LightVertex(pVerts[i + 4], shade, 0xFFFFFFu, numNear, occluded ? &aoShare[i] : NULL, true);
