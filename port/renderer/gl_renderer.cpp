@@ -1148,6 +1148,14 @@ void GLRenderer::BindTarget()
             const GLenum colour = GL_COLOR_ATTACHMENT0;
             mInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
         }
+        // Cleared rather than invalidated: the CPU surface (CompositeSurface) leaves it as it is under the menus.
+        if (mTargetsBloom)
+        {
+            gl.glDisable(GL_SCISSOR_TEST);
+            const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            gl.glClearBufferfv(GL_COLOR, 1, zero);
+            ApplyClip();
+        }
     }
     if (mShadowClearPending)
     {
