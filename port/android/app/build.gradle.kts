@@ -14,9 +14,9 @@ fun setting(name: String, env: String): String? =
 
 val deps = setting("reg2.deps", "REG2_ANDROID_DEPS")
     ?: throw GradleException("Build the libraries with port/android/deps.sh, then pass their prefix as -Preg2.deps=<prefix>")
-val reg2Version = setting("reg2.version", "REG2_VERSION") ?: "0.1.0-dev"
+val reg2Version = setting("reg2.version", "REG2_VERSION") ?: "0.10.0-test168a"
 // One APK for every ABI listed: arm64-v8a and armeabi-v7a, or for example -Preg2.abis=x86_64 for an emulator.
-val abis = (setting("reg2.abis", "REG2_ANDROID_ABIS") ?: "arm64-v8a,armeabi-v7a").split(",").map { it.trim() }
+val abis = (setting("reg2.abis", "REG2_ANDROID_ABIS") ?: "arm64-v8a").split(",").map { it.trim() }
 
 // libSDL3.so beside the app's own libraries.
 val generatedJniLibs = layout.buildDirectory.dir("generated/reg2/jniLibs")
