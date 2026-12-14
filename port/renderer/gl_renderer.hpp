@@ -173,22 +173,26 @@ class GLRenderer : public IRenderer
     bool mNewFrame = false;
     s32 mMaxSamples;
 
-    // Scene programs: 0 faithful, 1 enhanced (bloom output, per pixel lighting).
+    // Scene programs: 0 faithful, 1 enhanced (bloom output, per pixel lighting), 2 the enhanced one's soft shadows
+    // (RS_SHADOW), apart so that the colour's registers don't pay for SoftAlpha.
     struct SceneProgram
     {
         GLuint mId;
-        GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient, mShadow;
+        GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
+        GLint mLightGrid, mAoGrid, mAo, mAoDebug;
     };
-    SceneProgram mScene[2];
+    SceneProgram mScene[3];
     int mActiveScene;
+    // The one in use (mScene's index), while mStateValid.
+    int mBoundScene = -1;
     GLuint mProgram; // enhanced scene program, 0 if none could be built
+    GLuint mShadowProgram = 0;
     GLuint CompileSceneProgram();
     // The lights binned in a grid over their extent, for the per pixel lighting (kSceneFS's LightSum).
     void CreateLightGrid();
     void BinLights(const RLight* pLights, s32 count);
     GLuint mLightCellTex = 0;
     GLuint mLightIndexTex = 0;
-    GLint mUniLightGrid = -1;
     f32 mLightGrid[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     std::vector<u32> mLightCells;
     std::vector<u8> mLightIndices;
@@ -300,9 +304,6 @@ class GLRenderer : public IRenderer
     GLuint mAoBakeProgram;
     GLint mUniBakeOccScale;
     GLint mUniBakeZ;
-    GLint mUniAoGrid;
-    GLint mUniAo;
-    GLint mUniAoDebug;
     f32 mGamma[3];
     u32 mDrawCalls;
     u32 mUploads;

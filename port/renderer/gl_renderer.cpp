@@ -133,7 +133,6 @@ const char* kSceneFS =
     "uniform vec3 uAmbient;\n"
     "vec3 gHaze;\n"
     "uniform float uUnlitAmbient;\n"
-    "uniform int uShadow;\n"
     "layout(std140) uniform Lights\n"
     "{\n"
     "    vec4 uLightPos[MAX_LIGHTS];\n" // xyz, radius
@@ -265,7 +264,7 @@ const char* kSceneFS =
     "    vec3 worldDx = dFdx(vWorld);\n"
     "    vec3 worldDy = dFdy(vWorld);\n"
     "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
-    "    if (uShadow != 0)\n"
+    "#ifdef SCENE_SHADOW\n"
     "    {\n"
     // A shadow takes away the ambient light and half of the lights' (as in gbh_api.cpp).
     "        float a = SoftAlpha(uv, vCol.r * 255.0 / 32.0) * vCol.a;\n"
@@ -279,6 +278,7 @@ const char* kSceneFS =
     "        oShadow = vec4(a);\n"
     "        return;\n"
     "    }\n"
+    "#else\n"
     "    vec4 t = uUseTex != 0 ? SmoothSample(uv) : vec4(1.0);\n"
     "    vec4 c = vCol;\n"
     "    float ao = uAo > 0.0 && vAo > 0.0 ? Occlusion(worldDx, worldDy) : 1.0;\n"
@@ -305,6 +305,7 @@ const char* kSceneFS =
     "        oColor.a = 0.0;\n"
     "    }\n"
     "    oBloom = uAdditive != 0 ? oColor : vec4(0.0, 0.0, 0.0, oColor.a);\n"
+    "#endif\n"
     "}\n";
 
 // Fullscreen triangle; also composites the CPU surface (alpha 0 where the game did not write).
@@ -513,7 +514,7 @@ GLRenderer::GLRenderer()
       mSamplerMip(0), mMaxAnisotropy(1.0f), mWhiteTex(0), mSurfaceTex(0), mSurfaceW(0), mSurfaceH(0), mBatchTex(0), mBatchState(0), mAppliedState(0), mStateValid(false),
       mOffsetX(0.5f - 1.0f / 2048.0f), mOffsetY(0.5f - 1.0f / 2048.0f), mSampleShift(1.0f / 1024.0f), mNumLights(0),
       mAmbient{255.0f, 255.0f, 255.0f}, mUnlitAmbient(0.0f), mOccTex(0), mAoTex{0, 0}, mAoFbo(0), mAoGrid{1, 1, 1}, mAoStrength(0.0f),
-      mAoBakeProgram(0), mUniBakeOccScale(-1), mUniBakeZ(-1), mUniAoGrid(-1), mUniAo(-1), mUniAoDebug(-1), mDrawCalls(0), mUploads(0), mVertices(0)
+      mAoBakeProgram(0), mUniBakeOccScale(-1), mUniBakeZ(-1), mDrawCalls(0), mUploads(0), mVertices(0)
 {
     memset(mScene, 0, sizeof(mScene));
     mClipping = false;
@@ -602,11 +603,17 @@ GLuint GLRenderer::CompileSceneProgram()
         const std::string fs = "#define MAX_LIGHTS " + std::to_string(tries[i]) + "\n#define LIGHT_GRID " +
                                std::to_string(kLightGrid) + "\n#define LIGHT_INDEX_WIDTH " + std::to_string(kLightIndexWidth) +
                                "\n" + kSceneFS;
+        const std::string shadowFs = "#define SCENE_SHADOW\n" + fs;
         const char* pError = "";
         if (GLuint prog = CompileProgram(kSceneVS, fs.c_str(), &pError))
         {
-            mMaxLights = tries[i];
-            return prog;
+            if (GLuint shadowProg = CompileProgram(kSceneVS, shadowFs.c_str(), &pError))
+            {
+                mShadowProgram = shadowProg;
+                mMaxLights = tries[i];
+                return prog;
+            }
+            gl.glDeleteProgram(prog);
         }
         mLightsError = pError;
     }
@@ -627,6 +634,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     mProgram = mScene[0].mId ? CompileSceneProgram() : 0;
     // Without it, the original's rendering: no per pixel lighting, bloom, soft shadows or ambient occlusion.
     mScene[1].mId = mProgram ? mProgram : mScene[0].mId;
+    mScene[2].mId = mProgram ? mShadowProgram : mScene[0].mId;
     mPresentProgram = mScene[0].mId ? CompileProgram(kPresentVS, kPresentFS, ppError) : 0;
     mDownProgram = mPresentProgram ? CompileProgram(kPresentVS, kDownFS, ppError) : 0;
     mBlurProgram = mDownProgram ? CompileProgram(kPresentVS, kBlurFS, ppError) : 0;
@@ -636,7 +644,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     {
         return false;
     }
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++)
     {
         SceneProgram& sp = mScene[i];
         sp.mScale = gl.glGetUniformLocation(sp.mId, "uScale");
@@ -649,7 +657,10 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         sp.mNumLights = gl.glGetUniformLocation(sp.mId, "uNumLights");
         sp.mAmbient = gl.glGetUniformLocation(sp.mId, "uAmbient");
         sp.mUnlitAmbient = gl.glGetUniformLocation(sp.mId, "uUnlitAmbient");
-        sp.mShadow = gl.glGetUniformLocation(sp.mId, "uShadow");
+        sp.mLightGrid = gl.glGetUniformLocation(sp.mId, "uLightGrid");
+        sp.mAoGrid = gl.glGetUniformLocation(sp.mId, "uAoGrid");
+        sp.mAo = gl.glGetUniformLocation(sp.mId, "uAo");
+        sp.mAoDebug = gl.glGetUniformLocation(sp.mId, "uAoDebug");
         gl.glUseProgram(sp.mId);
         gl.glUniform1i(gl.glGetUniformLocation(sp.mId, "uTex"), 0);
     }
@@ -663,17 +674,17 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     mUniComposeFlipY = gl.glGetUniformLocation(mComposeProgram, "uFlipY");
     if (mProgram)
     {
-        gl.glUseProgram(mProgram);
-        gl.glUniformBlockBinding(mProgram, gl.glGetUniformBlockIndex(mProgram, "Lights"), 0);
-        gl.glUniform1i(gl.glGetUniformLocation(mProgram, "uAoSides"), kAoSidesUnit);
-        gl.glUniform1i(gl.glGetUniformLocation(mProgram, "uAoUp"), kAoUpUnit);
-        gl.glUniform1i(gl.glGetUniformLocation(mProgram, "uLightCell"), kLightCellUnit);
-        gl.glUniform1i(gl.glGetUniformLocation(mProgram, "uLightIndex"), kLightIndexUnit);
-        mUniLightGrid = gl.glGetUniformLocation(mProgram, "uLightGrid");
+        const GLuint progs[2] = {mProgram, mShadowProgram};
+        for (int i = 0; i < 2; i++)
+        {
+            gl.glUseProgram(progs[i]);
+            gl.glUniformBlockBinding(progs[i], gl.glGetUniformBlockIndex(progs[i], "Lights"), 0);
+            gl.glUniform1i(gl.glGetUniformLocation(progs[i], "uAoSides"), kAoSidesUnit);
+            gl.glUniform1i(gl.glGetUniformLocation(progs[i], "uAoUp"), kAoUpUnit);
+            gl.glUniform1i(gl.glGetUniformLocation(progs[i], "uLightCell"), kLightCellUnit);
+            gl.glUniform1i(gl.glGetUniformLocation(progs[i], "uLightIndex"), kLightIndexUnit);
+        }
         CreateLightGrid();
-        mUniAoGrid = gl.glGetUniformLocation(mProgram, "uAoGrid");
-        mUniAo = gl.glGetUniformLocation(mProgram, "uAo");
-        mUniAoDebug = gl.glGetUniformLocation(mProgram, "uAoDebug");
     }
     GLuint posts[4] = {mPresentProgram, mDownProgram, mBlurProgram, mComposeProgram};
     for (int i = 0; i < 4; i++)
@@ -880,6 +891,7 @@ void GLRenderer::Shutdown()
     if (mScene[1].mId != mScene[0].mId)
     {
         gl.glDeleteProgram(mScene[1].mId);
+        gl.glDeleteProgram(mScene[2].mId);
     }
     gl.glDeleteProgram(mPresentProgram);
     gl.glDeleteProgram(mDownProgram);
@@ -1756,25 +1768,24 @@ void GLRenderer::ApplyState(u32 state)
     {
         gl.glDisable(GL_BLEND);
     }
-    const SceneProgram& sp = mScene[mActiveScene];
+    const SceneProgram& sp = mScene[mBoundScene];
     gl.glUniform1i(sp.mUseTex, (state & RS_NO_TEXTURE) ? 0 : 1);
     if (mActiveScene == 1)
     {
         gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
-        gl.glUniform1i(sp.mShadow, (state & RS_SHADOW) ? 1 : 0);
     }
     // The values that do not depend on the state: their changes all clear mStateValid.
     if (mActiveScene == 1 && !mStateValid)
     {
         gl.glUniform1i(sp.mPerPixel, mOptions.mPerPixelLighting ? 1 : 0);
         gl.glUniform1i(sp.mNumLights, mNumLights);
-        gl.glUniform4f(mUniLightGrid, mLightGrid[0], mLightGrid[1], mLightGrid[2], mLightGrid[3]);
+        gl.glUniform4f(sp.mLightGrid, mLightGrid[0], mLightGrid[1], mLightGrid[2], mLightGrid[3]);
         gl.glUniform3f(sp.mAmbient, mAmbient[0], mAmbient[1], mAmbient[2]);
         gl.glUniform1f(sp.mUnlitAmbient, mUnlitAmbient);
         static const char* sAoDebug = getenv("GTA2_AO_DEBUG");
-        gl.glUniform1f(mUniAo, mAoStrength);
-        gl.glUniform1i(mUniAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
-        gl.glUniform3f(mUniAoGrid, (f32)mAoGrid[0], (f32)mAoGrid[1], (f32)mAoGrid[2]);
+        gl.glUniform1f(sp.mAo, mAoStrength);
+        gl.glUniform1i(sp.mAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
+        gl.glUniform3f(sp.mAoGrid, (f32)mAoGrid[0], (f32)mAoGrid[1], (f32)mAoGrid[2]);
     }
     gl.glBindSampler(0, (state & kStateMipmap) ? mSamplerMip : (state & RS_FILTER_LINEAR) ? mSamplerLinear : mSamplerNearest);
     if (state & RS_PIXEL_EXACT)
@@ -1868,17 +1879,9 @@ void GLRenderer::Flush()
     if (!mStateValid)
     {
         BindTarget();
-        gl.glUseProgram(mScene[scene].mId);
         gl.glBindVertexArray(mVao);
         gl.glActiveTexture(GL_TEXTURE0);
-        mFlushScale[0] = 0.0f;
-        mFlushSmooth = -1;
-    }
-    if (mFlushScale[0] != 2.0f / mLogicalW || mFlushScale[1] != 2.0f / mLogicalH)
-    {
-        mFlushScale[0] = 2.0f / mLogicalW;
-        mFlushScale[1] = 2.0f / mLogicalH;
-        gl.glUniform2f(mScene[scene].mScale, mFlushScale[0], mFlushScale[1]);
+        mBoundScene = -1;
     }
     gl.glBindBuffer(GL_ARRAY_BUFFER, mVbo);
     gl.glBufferData(GL_ARRAY_BUFFER, mBatch.size() * sizeof(RVertex), &mBatch[0], GL_STREAM_DRAW);
@@ -1890,13 +1893,28 @@ void GLRenderer::Flush()
             appliedClip = d.mClip;
             ApplyClipRect(mClips[d.mClip].mClipping, mClips[d.mClip].mRect);
         }
+        const int program = scene == 1 && (d.mState & RS_SHADOW) ? 2 : scene;
+        if (program != mBoundScene)
+        {
+            mBoundScene = program;
+            gl.glUseProgram(mScene[program].mId);
+            mStateValid = false;
+            mFlushScale[0] = 0.0f;
+            mFlushSmooth = -1;
+        }
+        if (mFlushScale[0] != 2.0f / mLogicalW || mFlushScale[1] != 2.0f / mLogicalH)
+        {
+            mFlushScale[0] = 2.0f / mLogicalW;
+            mFlushScale[1] = 2.0f / mLogicalH;
+            gl.glUniform2f(mScene[program].mScale, mFlushScale[0], mFlushScale[1]);
+        }
         const int smooth = mSmoothMagnify ? !(d.mState & RS_TEXELS)
                            : mOptions.mTextureFilter == 4 && (d.mState & RS_FILTER_LINEAR) ? 2
                                                                                             : 0;
         if (smooth != mFlushSmooth)
         {
             mFlushSmooth = smooth;
-            gl.glUniform1i(mScene[scene].mSmooth, smooth);
+            gl.glUniform1i(mScene[program].mSmooth, smooth);
         }
         gl.glBindTexture(GL_TEXTURE_2D_ARRAY, d.mTex ? d.mTex : mWhiteTex);
         const u32 state = mOptions.mTextureFilter == 3 && !mSmoothMagnify ? d.mState & ~RS_FILTER_LINEAR : d.mState;
