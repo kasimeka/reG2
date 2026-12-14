@@ -24,6 +24,7 @@
 // Port: the saves, written whole and checked, and none while a replay plays.
 #include "../port/src/saves.hpp"
 #include "../port/src/cd_scripts.hpp"
+#include "../port/src/job_scripts.hpp"
 #endif
 
 DEFINE_GLOBAL(ScriptManager*, gScriptManager, 0x6F8060);
@@ -662,6 +663,10 @@ u16 ScriptManager::LoadMissionScript(const char_type* pScriptName, u16* pStartCm
                &gScriptManager->mMissionScriptData[20000 * pStrEntry->mZoneIdx],
                gScriptManager->mMissionScriptDataLen[pStrEntry->mZoneIdx]);
     }
+#if defined(GTA2_PORT)
+    // Port: two jobs get the phone check the other gangs' first jobs have (else Tanks-Giving! can be offered again)
+    JobScripts::Fix(pScriptName, base_ptr_idx);
+#endif
     return base_ptr_idx;
 }
 

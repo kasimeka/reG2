@@ -23,7 +23,7 @@ const CdScript kScripts[] = {
 };
 } // namespace
 
-uint32_t CdScripts::Fix(const char* path, uint8_t* scriptData)
+uint32_t CdScripts::FileCrc(const char* path)
 {
     FILE* f = fopen(path, "rb");
     if (!f)
@@ -38,6 +38,16 @@ uint32_t CdScripts::Fix(const char* path, uint8_t* scriptData)
         crc = net::Crc32(buffer.data(), n, crc);
     }
     fclose(f);
+    return crc;
+}
+
+uint32_t CdScripts::Fix(const char* path, uint8_t* scriptData)
+{
+    const uint32_t crc = FileCrc(path);
+    if (!crc)
+    {
+        return 0;
+    }
 
     for (const CdScript& s : kScripts)
     {
