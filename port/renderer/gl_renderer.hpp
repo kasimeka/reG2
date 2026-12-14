@@ -235,6 +235,7 @@ class GLRenderer : public IRenderer
     };
     std::vector<TexPool> mPools;
     GLint mMaxLayers = 256;
+    void NewPoolArray(TexPool& pool);
     // True when it made new storage, which no draw has used yet.
     bool AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled);
     void ReleaseTexture(RTexture* pTex);

@@ -1234,8 +1234,31 @@ void GLRenderer::RestoreTextures()
 #endif
 }
 
-// A pool's arrays hold kPoolChunkBytes of base level each, up to 256 layers.
+// A pool's arrays hold kPoolChunkBytes of base level each, up to 256 layers. A new pool makes kPoolReserve arrays at
+// once, as pools start with a level or the frontend: a new array's first write is slow.
 const s32 kPoolChunkBytes = 4 << 20;
+const s32 kPoolReserve = 3;
+
+void GLRenderer::NewPoolArray(TexPool& pool)
+{
+    TexChunk chunk;
+    for (s32 i = pool.mLayers - 1; i >= 0; i--)
+    {
+        chunk.mFree.push_back(i);
+    }
+    gl.glGenTextures(1, &chunk.mId);
+    gl.glBindTexture(GL_TEXTURE_2D_ARRAY, chunk.mId);
+    const u32 texel = 0;
+    for (s32 l = 0; l < pool.mLevels; l++)
+    {
+        const s32 w = pool.mSize >> l > 1 ? pool.mSize >> l : 1;
+        gl.glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, w, w, pool.mLayers, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        // The driver may only reserve the memory at a first write.
+        gl.glTexSubImage3D(GL_TEXTURE_2D_ARRAY, l, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &texel);
+    }
+    gl.glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, pool.mLevels - 1);
+    pool.mChunks.push_back(chunk);
+}
 
 bool GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels, bool pooled)
 {
@@ -1244,7 +1267,6 @@ bool GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels,
     pTex->mLevels = levels;
     pTex->mPool = -1;
     pTex->mLayer = 0;
-    s32 layers = 1;
     if (pooled)
     {
         size_t p = 0;
@@ -1258,6 +1280,10 @@ bool GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels,
             const s32 fit = kPoolChunkBytes / (width * width * 4);
             const TexPool pool = {width, levels, fit < 1 ? 1 : fit > maxLayers ? maxLayers : fit, {}};
             mPools.push_back(pool);
+            for (s32 i = 0; i < kPoolReserve; i++)
+            {
+                NewPoolArray(mPools.back());
+            }
         }
         TexPool& pool = mPools[p];
         size_t c = 0;
@@ -1265,34 +1291,24 @@ bool GLRenderer::AllocTexture(RTexture* pTex, s32 width, s32 height, s32 levels,
         {
             c++;
         }
+        const bool fresh = c == pool.mChunks.size();
+        if (fresh)
+        {
+            NewPoolArray(pool);
+        }
         pTex->mPool = (s32)p;
         pTex->mChunk = (s32)c;
-        if (c < pool.mChunks.size())
-        {
-            pTex->mId = pool.mChunks[c].mId;
-            pTex->mLayer = pool.mChunks[c].mFree.back();
-            pool.mChunks[c].mFree.pop_back();
-            return false;
-        }
-        layers = pool.mLayers;
-        TexChunk chunk;
-        for (s32 i = layers - 1; i > 0; i--)
-        {
-            chunk.mFree.push_back(i);
-        }
-        gl.glGenTextures(1, &chunk.mId);
-        pool.mChunks.push_back(chunk);
-        pTex->mId = chunk.mId;
+        pTex->mId = pool.mChunks[c].mId;
+        pTex->mLayer = pool.mChunks[c].mFree.back();
+        pool.mChunks[c].mFree.pop_back();
+        return fresh;
     }
-    else
-    {
-        gl.glGenTextures(1, &pTex->mId);
-    }
+    gl.glGenTextures(1, &pTex->mId);
     gl.glBindTexture(GL_TEXTURE_2D_ARRAY, pTex->mId);
     for (s32 l = 0; l < levels; l++)
     {
         const s32 w = width >> l > 1 ? width >> l : 1, h = height >> l > 1 ? height >> l : 1;
-        gl.glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, w, h, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        gl.glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     }
     gl.glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, levels - 1);
     return true;
