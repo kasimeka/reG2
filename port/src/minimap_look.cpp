@@ -625,41 +625,65 @@ void DrawLensMap(const View& v, Slot slot)
     const f32 half = HalfSize(v), k = v.mLens;
     const f32 ppb = v.mPixelsPerBlock;
     const u32 white = Rgba(1, 1, 1, v.mAlpha);
-    // The flat offset shown at screen offset (sx, sy): the lens undone.
-    const auto vertex = [&](f32 sx, f32 sy, f32* p) {
-        const f32 s = sqrtf(sx * sx + sy * sy) / half;
-        const f32 f = 1.0f / ((1.0f + k) - k * s);
-        p[0] = v.mCentreX + sx;
-        p[1] = v.mCentreY + sy;
-        p[2] = (v.mPlayerX + sx * f / ppb) / kMapBlocks;
-        p[3] = (v.mPlayerY + sy * f / ppb) / kMapBlocks;
-    };
     // Each corner of the mesh shown through the lens once, then each cell's two triangles from its corners. Without
     // a lens the map is flat on screen: a disc needs no rings inside its edge.
     const s32 kRings = k > 0.0f ? 10 : 1, kSides = 48, kCells = 16;
     const s32 across = v.mRound ? kSides : kCells, down = v.mRound ? kRings : kCells;
-    std::vector<f32> corners(static_cast<size_t>(across + 1) * (down + 1) * 4);
     // Rings round the middle, the last a little past the hole to slide under the frame.
     const f32 outer = half + 0.5f * v.mUi, reach = half + v.mBleed;
-    for (s32 j = 0; j <= down; j++)
+    // The corners' screen offsets and the lens's factor there (the lens undone), kept while the mesh's shape stays.
+    struct Corner
     {
-        for (s32 i = 0; i <= across; i++)
+        f32 mSx, mSy, mF;
+    };
+    static std::vector<Corner> sCorners;
+    static f32 sKey[4];
+    static bool sRound;
+    const f32 key[4] = {half, k, outer, reach};
+    if (sCorners.empty() || sRound != v.mRound || memcmp(sKey, key, sizeof(key)) != 0)
+    {
+        memcpy(sKey, key, sizeof(key));
+        sRound = v.mRound;
+        sCorners.resize(static_cast<size_t>(across + 1) * (down + 1));
+        const auto corner = [&](f32 sx, f32 sy, Corner* c) {
+            const f32 s = sqrtf(sx * sx + sy * sy) / half;
+            c->mSx = sx;
+            c->mSy = sy;
+            c->mF = 1.0f / ((1.0f + k) - k * s);
+        };
+        for (s32 j = 0; j <= down; j++)
         {
-            f32* p = &corners[(static_cast<size_t>(j) * (across + 1) + i) * 4];
-            if (v.mRound)
+            for (s32 i = 0; i <= across; i++)
             {
-                const f32 r = outer * j / kRings, a = 2 * kPi * i / kSides;
-                vertex(r * cosf(a), r * sinf(a), p);
-            }
-            else
-            {
-                vertex(-reach + 2 * reach * i / kCells, -reach + 2 * reach * j / kCells, p);
+                Corner* c = &sCorners[static_cast<size_t>(j) * (across + 1) + i];
+                if (v.mRound)
+                {
+                    const f32 r = outer * j / kRings, a = 2 * kPi * i / kSides;
+                    corner(r * cosf(a), r * sinf(a), c);
+                }
+                else
+                {
+                    corner(-reach + 2 * reach * i / kCells, -reach + 2 * reach * j / kCells, c);
+                }
             }
         }
     }
+    // The flat offset shown at each corner.
+    static std::vector<f32> corners, xyuv;
+    static std::vector<u32> colours;
+    corners.resize(sCorners.size() * 4);
+    for (size_t n = 0; n < sCorners.size(); n++)
+    {
+        const f32 sx = sCorners[n].mSx, sy = sCorners[n].mSy, f = sCorners[n].mF;
+        f32* p = &corners[n * 4];
+        p[0] = v.mCentreX + sx;
+        p[1] = v.mCentreY + sy;
+        p[2] = (v.mPlayerX + sx * f / ppb) / kMapBlocks;
+        p[3] = (v.mPlayerY + sy * f / ppb) / kMapBlocks;
+    }
     // The innermost ring's cells are triangles: their second half, between two corners at the middle, is left out.
     const s32 count = across * down * 6 - (v.mRound ? across * 3 : 0);
-    std::vector<f32> xyuv(static_cast<size_t>(count) * 4);
+    xyuv.resize(static_cast<size_t>(count) * 4);
     f32* pOut = xyuv.data();
     for (s32 j = 0; j < down; j++)
     {
@@ -675,7 +699,7 @@ void DrawLensMap(const View& v, Slot slot)
             }
         }
     }
-    std::vector<u32> colours(count, white);
+    colours.assign(count, white);
     if (!v.mRound)
     {
         DrawRect(v.mHole[0] - v.mBleed, v.mHole[1] - v.mBleed, v.mHole[2] + v.mBleed, v.mHole[3] + v.mBleed, Rgba(0.04f, 0.06f, 0.08f, v.mAlpha));
