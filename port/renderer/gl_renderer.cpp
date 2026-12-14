@@ -1976,10 +1976,10 @@ void GLRenderer::Compose(bool flipY, const f32* pGamma, GLuint sampler)
     gl.glBindTexture(GL_TEXTURE_2D, mFboTex);
     gl.glBindSampler(0, sampler);
     gl.glActiveTexture(GL_TEXTURE1);
-    gl.glBindTexture(GL_TEXTURE_2D, mComposeBloom ? mBlurTex[0] : mWhiteTex);
+    gl.glBindTexture(GL_TEXTURE_2D, mComposeBloom ? mBlurTex[0] : 0);
     gl.glBindSampler(1, mSamplerLinear);
     gl.glActiveTexture(GL_TEXTURE0 + kComposeShadowUnit);
-    gl.glBindTexture(GL_TEXTURE_2D, mComposeShadows ? mShadowTex : mWhiteTex);
+    gl.glBindTexture(GL_TEXTURE_2D, mComposeShadows ? mShadowTex : 0);
     gl.glBindSampler(kComposeShadowUnit, sampler);
     gl.glDisable(GL_BLEND);
     DrawFullscreen();
