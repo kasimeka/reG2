@@ -1753,12 +1753,16 @@ void GLRenderer::ApplyState(u32 state)
     if (mActiveScene == 1)
     {
         gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
+        gl.glUniform1i(sp.mShadow, (state & RS_SHADOW) ? 1 : 0);
+    }
+    // The values that do not depend on the state: their changes all clear mStateValid.
+    if (mActiveScene == 1 && !mStateValid)
+    {
         gl.glUniform1i(sp.mPerPixel, mOptions.mPerPixelLighting ? 1 : 0);
         gl.glUniform1i(sp.mNumLights, mNumLights);
         gl.glUniform4f(mUniLightGrid, mLightGrid[0], mLightGrid[1], mLightGrid[2], mLightGrid[3]);
         gl.glUniform3f(sp.mAmbient, mAmbient[0], mAmbient[1], mAmbient[2]);
         gl.glUniform1f(sp.mUnlitAmbient, mUnlitAmbient);
-        gl.glUniform1i(sp.mShadow, (state & RS_SHADOW) ? 1 : 0);
         static const char* sAoDebug = getenv("GTA2_AO_DEBUG");
         gl.glUniform1f(mUniAo, mAoStrength);
         gl.glUniform1i(mUniAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
