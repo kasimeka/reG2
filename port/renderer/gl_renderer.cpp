@@ -181,7 +181,7 @@ const char* kSceneFS =
     "        float dist = sqrt(d2);\n"
     "        float att = (r - dist) / max(r, 1e-6);\n"
     // As BelowCeiling in gbh_api.cpp.
-    "        float below = max(1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z), smoke);\n"
+    "        float below = smoke > 0.5 ? 1.0 : 1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z);\n"
     "        vec4 s = uLightDir[i];\n"
     "#ifndef SCENE_NOBEAM\n"
     "        if (s.w > 0.0)\n"
