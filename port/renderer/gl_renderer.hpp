@@ -174,19 +174,20 @@ class GLRenderer : public IRenderer
     s32 mMaxSamples;
 
     // Scene programs: 0 faithful, 1 enhanced (bloom output, per pixel lighting), 2 the enhanced one's soft shadows
-    // (RS_SHADOW), apart so that the colour's registers don't pay for SoftAlpha.
+    // (RS_SHADOW), 3 its primitives without per pixel lighting; apart so that each pays only for its own registers.
     struct SceneProgram
     {
         GLuint mId;
         GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
         GLint mLightGrid, mAoGrid, mAo, mAoDebug;
     };
-    SceneProgram mScene[3];
+    SceneProgram mScene[4];
     int mActiveScene;
     // The one in use (mScene's index), while mStateValid.
     int mBoundScene = -1;
     GLuint mProgram; // enhanced scene program, 0 if none could be built
     GLuint mShadowProgram = 0;
+    GLuint mUnlitProgram = 0;
     GLuint CompileSceneProgram();
     // The lights binned in a grid over their extent, for the per pixel lighting (kSceneFS's LightSum).
     void CreateLightGrid();

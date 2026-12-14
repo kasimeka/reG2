@@ -160,6 +160,11 @@ const char* kSceneFS =
     "layout(location = 0) out vec4 oColor;\n"
     "layout(location = 1) out vec4 oBloom;\n"
     "layout(location = 2) out vec4 oShadow;\n"
+    "#ifdef SCENE_UNLIT\n"
+    "#define PIXEL_LIT false\n"
+    "#else\n"
+    "#define PIXEL_LIT (uPerPixel != 0 && vLit > 0.5)\n"
+    "#endif\n"
     // The light i at vWorld, as LightVertex in gbh_api.cpp: a beam's into spots (and a little into gHaze), the others'
     // into acc. smoke 1: a particle (FLAG_TINTED in gbh_api.cpp), above the lights' ceilings.
     "void AddLight(int i, float smoke, inout vec3 acc, inout vec3 spots)\n"
@@ -282,7 +287,7 @@ const char* kSceneFS =
     "    vec4 t = uUseTex != 0 ? SmoothSample(uv) : vec4(1.0);\n"
     "    vec4 c = vCol;\n"
     "    float ao = uAo > 0.0 && vAo > 0.0 ? Occlusion(worldDx, worldDy) : 1.0;\n"
-    "    if (uPerPixel != 0 && vLit > 0.5)\n"
+    "    if (PIXEL_LIT)\n"
     "    {\n"
     // Ambient occlusion takes the ambient light and a quarter of the lights' (kAoOfLights in gbh_api.cpp). A tinted
     // particle (lit 2, FLAG_TINTED) has its colour multiplied by the ambient light too, takes twice the lights (they
@@ -295,7 +300,7 @@ const char* kSceneFS =
     "    }\n"
     "    oColor = t * c;\n"
     "    if (uAoDebug != 0 && vAo > 0.0) oColor.rgb = vec3(ao) * t.a;\n"
-    "    if (uPerPixel != 0 && vLit > 0.5) oColor.rgb += min(gHaze, vec3(0.3)) * t.a;\n"
+    "    if (PIXEL_LIT) oColor.rgb += min(gHaze, vec3(0.3)) * t.a;\n"
     "    oShadow = vec4(0.0, 0.0, 0.0, oColor.a);\n"
     // With a shadow mask, additive draws blend with (1, 1 - alpha): no alpha keeps them additive, and the
     // mask is lightened by their brightness, as a shadow under them would have been.
@@ -431,6 +436,7 @@ const s32 kLightIndexWidth = 1024;
 // The soft shadow mask's unit in the final pass (kComposeFS).
 const s32 kComposeShadowUnit = 7;
 const u32 kStateMipmap = 1u << 31; // the batch's texture has mip levels and is filtered
+const u32 kStateUnlit = 1u << 30;  // no per pixel lighting (RVertex::lit 0): the enhanced program without it
 const GLenum kTextureMaxAnisotropy = 0x84FE;
 const GLenum kMaxTextureMaxAnisotropy = 0x84FF;
 
@@ -604,16 +610,25 @@ GLuint GLRenderer::CompileSceneProgram()
                                std::to_string(kLightGrid) + "\n#define LIGHT_INDEX_WIDTH " + std::to_string(kLightIndexWidth) +
                                "\n" + kSceneFS;
         const std::string shadowFs = "#define SCENE_SHADOW\n" + fs;
+        const std::string unlitFs = "#define SCENE_UNLIT\n" + fs;
         const char* pError = "";
-        if (GLuint prog = CompileProgram(kSceneVS, fs.c_str(), &pError))
+        GLuint progs[3] = {0, 0, 0};
+        progs[0] = CompileProgram(kSceneVS, fs.c_str(), &pError);
+        progs[1] = progs[0] ? CompileProgram(kSceneVS, shadowFs.c_str(), &pError) : 0;
+        progs[2] = progs[1] ? CompileProgram(kSceneVS, unlitFs.c_str(), &pError) : 0;
+        if (progs[2])
         {
-            if (GLuint shadowProg = CompileProgram(kSceneVS, shadowFs.c_str(), &pError))
+            mShadowProgram = progs[1];
+            mUnlitProgram = progs[2];
+            mMaxLights = tries[i];
+            return progs[0];
+        }
+        for (int k = 0; k < 3; k++)
+        {
+            if (progs[k])
             {
-                mShadowProgram = shadowProg;
-                mMaxLights = tries[i];
-                return prog;
+                gl.glDeleteProgram(progs[k]);
             }
-            gl.glDeleteProgram(prog);
         }
         mLightsError = pError;
     }
@@ -635,6 +650,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     // Without it, the original's rendering: no per pixel lighting, bloom, soft shadows or ambient occlusion.
     mScene[1].mId = mProgram ? mProgram : mScene[0].mId;
     mScene[2].mId = mProgram ? mShadowProgram : mScene[0].mId;
+    mScene[3].mId = mProgram ? mUnlitProgram : mScene[0].mId;
     mPresentProgram = mScene[0].mId ? CompileProgram(kPresentVS, kPresentFS, ppError) : 0;
     mDownProgram = mPresentProgram ? CompileProgram(kPresentVS, kDownFS, ppError) : 0;
     mBlurProgram = mDownProgram ? CompileProgram(kPresentVS, kBlurFS, ppError) : 0;
@@ -644,7 +660,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     {
         return false;
     }
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
     {
         SceneProgram& sp = mScene[i];
         sp.mScale = gl.glGetUniformLocation(sp.mId, "uScale");
@@ -674,8 +690,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     mUniComposeFlipY = gl.glGetUniformLocation(mComposeProgram, "uFlipY");
     if (mProgram)
     {
-        const GLuint progs[2] = {mProgram, mShadowProgram};
-        for (int i = 0; i < 2; i++)
+        const GLuint progs[3] = {mProgram, mShadowProgram, mUnlitProgram};
+        for (int i = 0; i < 3; i++)
         {
             gl.glUseProgram(progs[i]);
             gl.glUniformBlockBinding(progs[i], gl.glGetUniformBlockIndex(progs[i], "Lights"), 0);
@@ -892,6 +908,7 @@ void GLRenderer::Shutdown()
     {
         gl.glDeleteProgram(mScene[1].mId);
         gl.glDeleteProgram(mScene[2].mId);
+        gl.glDeleteProgram(mScene[3].mId);
     }
     gl.glDeleteProgram(mPresentProgram);
     gl.glDeleteProgram(mDownProgram);
@@ -1820,6 +1837,10 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
         state |= RS_NO_TEXTURE;
         pTex = 0;
     }
+    if (pVerts[0].lit <= 0.5f)
+    {
+        state |= kStateUnlit;
+    }
     const GLuint id = pTex ? pTex->DrawId() : 0;
     if ((s32)mBatch.size() + count > kMaxBatchVerts)
     {
@@ -1893,7 +1914,7 @@ void GLRenderer::Flush()
             appliedClip = d.mClip;
             ApplyClipRect(mClips[d.mClip].mClipping, mClips[d.mClip].mRect);
         }
-        const int program = scene == 1 && (d.mState & RS_SHADOW) ? 2 : scene;
+        const int program = scene != 1 ? scene : (d.mState & RS_SHADOW) ? 2 : (d.mState & kStateUnlit) ? 3 : 1;
         if (program != mBoundScene)
         {
             mBoundScene = program;
