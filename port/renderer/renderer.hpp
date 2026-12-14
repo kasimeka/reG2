@@ -22,6 +22,7 @@ struct RVertex
     // the list; lights[0] ~0u for more (the shader's light grid then).
     u32 lights[2];
     f32 layer; // set by the backend: the texture's layer in its array
+    f32 face;  // set by the backend: the triangle's axis for ambient occlusion (GLRenderer::DrawTriangles)
 };
 
 // Optional enhancements; all off is the faithful renderer.

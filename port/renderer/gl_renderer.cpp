@@ -94,11 +94,13 @@ const char* kSceneVS =
     "layout(location = 7) in float aAo;\n"
     "layout(location = 8) in uvec2 aLights;\n"
     "layout(location = 9) in float aLayer;\n"
+    "layout(location = 10) in float aFace;\n"
     "uniform vec2 uScale;\n"
     "uniform vec2 uOffset;\n"
     "out vec4 vCol;\n"
     "out vec2 vUV;\n"
     "out vec3 vWorld;\n"
+    "flat out float vFace;\n"
     "out vec4 vUnlit;\n"
     "out float vShade;\n"
     "out float vLit;\n"
@@ -119,6 +121,7 @@ const char* kSceneVS =
     "    vAo = aAo;\n"
     "    vLights = aLights;\n"
     "    vLayer = aLayer;\n"
+    "    vFace = aFace;\n"
     "}\n";
 
 // Per pixel lighting is the original's LightVertex formula with a real square root.
@@ -152,6 +155,7 @@ const char* kSceneFS =
     "in float vLit;\n"
     "in float vAo;\n"
     "flat in uvec2 vLights;\n"
+    "flat in float vFace;\n"
     "uniform sampler3D uAoSides;\n"
     "uniform sampler3D uAoUp;\n"
     "uniform vec3 uAoGrid;\n"
@@ -238,27 +242,32 @@ const char* kSceneFS =
     "    }\n"
     "    return sum / float((2 * n + 1) * (2 * n + 1));\n"
     "}\n"
+    // Occlusion's value for a face along an axis (1 to 6: +x, -x, +y, -y, +z, -z), without its blend's arithmetic.
+    "float FaceOcclusion(float face)\n"
+    "{\n"
+    "    vec3 q = (floor(vWorld * 64.0) + 0.5) / 64.0;\n"
+    "    if (face > 5.5) return 1.0;\n"
+    "    if (face > 4.5) return 1.0 - uAo * textureLod(uAoUp, (vec3(q.xy, vWorld.z) * 2.0 + 0.5) / uAoGrid, 0.0).r;\n"
+    "    if (face < 2.5)\n"
+    "    {\n"
+    "        vec4 s = textureLod(uAoSides, (vec3(vWorld.x, q.yz) * 2.0 + 0.5) / uAoGrid, 0.0);\n"
+    "        return 1.0 - uAo * (face < 1.5 ? s.r : s.g);\n"
+    "    }\n"
+    "    vec4 s = textureLod(uAoSides, (vec3(q.x, vWorld.y, q.z) * 2.0 + 0.5) / uAoGrid, 0.0);\n"
+    "    return 1.0 - uAo * (face < 3.5 ? s.b : s.a);\n"
+    "}\n"
     // Ambient occlusion from the baked volumes (kAoBakeFS), per texel of the 64 per block as the tiles are drawn.
     // Slopes blend the axes they face, so that the facing's rounding never picks one axis per pixel.
     "float Occlusion(vec3 dx, vec3 dy)\n"
     "{\n"
+    // vFace: the triangle's axis, as the derivatives' normal would give it (GLRenderer::DrawTriangles).
+    "    if (vFace > 0.5) return FaceOcclusion(vFace);\n"
     "    vec3 n = cross(dx, dy);\n"
     "    if (dot(n, n) < 1e-24) return 1.0;\n"
-    // A face along an axis (most of the map's): what the blend below gives, without its arithmetic.
     "    vec3 an = abs(n);\n"
     "    float major = max(an.x, max(an.y, an.z));\n"
     "    if (an.x + an.y + an.z - major < major * 1e-6)\n"
-    "    {\n"
-    "        vec3 q = (floor(vWorld * 64.0) + 0.5) / 64.0;\n"
-    "        if (an.z == major) return n.z > 0.0 ? 1.0 - uAo * textureLod(uAoUp, (vec3(q.xy, vWorld.z) * 2.0 + 0.5) / uAoGrid, 0.0).r : 1.0;\n"
-    "        if (an.x == major)\n"
-    "        {\n"
-    "            vec4 s = textureLod(uAoSides, (vec3(vWorld.x, q.yz) * 2.0 + 0.5) / uAoGrid, 0.0);\n"
-    "            return 1.0 - uAo * (n.x > 0.0 ? s.r : s.g);\n"
-    "        }\n"
-    "        vec4 s = textureLod(uAoSides, (vec3(q.x, vWorld.y, q.z) * 2.0 + 0.5) / uAoGrid, 0.0);\n"
-    "        return 1.0 - uAo * (n.y > 0.0 ? s.b : s.a);\n"
-    "    }\n"
+    "        return FaceOcclusion(an.x == major ? (n.x > 0.0 ? 1.0 : 2.0) : an.y == major ? (n.y > 0.0 ? 3.0 : 4.0) : (n.z > 0.0 ? 5.0 : 6.0));\n"
     "    vec3 a = abs(normalize(n));\n"
     "    vec3 w = a * a;\n"
     "    w *= w;\n"
@@ -281,8 +290,14 @@ const char* kSceneFS =
     "}\n"
     "void main()\n"
     "{\n"
-    "    vec3 worldDx = dFdx(vWorld);\n"
-    "    vec3 worldDy = dFdy(vWorld);\n"
+    "    vec3 worldDx = vec3(0.0);\n"
+    "    vec3 worldDy = vec3(0.0);\n"
+    // Only Occlusion's blend reads them; vFace is the same over the primitive, so its quads all take this or not.
+    "    if (vFace < 0.5)\n"
+    "    {\n"
+    "        worldDx = dFdx(vWorld);\n"
+    "        worldDy = dFdy(vWorld);\n"
+    "    }\n"
     "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
     "#ifdef SCENE_SHADOW\n"
     "    {\n"
@@ -452,6 +467,31 @@ const s32 kLightIndexWidth = 1024;
 const s32 kComposeShadowUnit = 7;
 const u32 kStateMipmap = 1u << 31; // the batch's texture has mip levels and is filtered
 const u32 kStateUnlit = 1u << 30;  // no per pixel lighting (RVertex::lit 0): the enhanced program without it
+
+// kSceneFS's vFace for a triangle: 1 to 6 for +x, -x, +y, -y, +z, -z when its world corners lie in a plane across that
+// axis, signed as the normal the shader takes from its screen derivatives (cross(dFdx, dFdy)); 0 otherwise. A
+// projection keeps or flips a triangle's winding as a whole, so the sign is the world winding's times the screen's.
+f32 AxisFace(const RVertex* pTri)
+{
+    const f32 sx1 = pTri[1].x - pTri[0].x, sy1 = pTri[1].y - pTri[0].y;
+    const f32 sx2 = pTri[2].x - pTri[0].x, sy2 = pTri[2].y - pTri[0].y;
+    const f32 screen = sx1 * sy2 - sy1 * sx2;
+    const f32 x1 = pTri[1].wx - pTri[0].wx, y1 = pTri[1].wy - pTri[0].wy, z1 = pTri[1].wz - pTri[0].wz;
+    const f32 x2 = pTri[2].wx - pTri[0].wx, y2 = pTri[2].wy - pTri[0].wy, z2 = pTri[2].wz - pTri[0].wz;
+    const f32 across[3] = {y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2};
+    if (screen == 0.0f)
+    {
+        return 0.0f;
+    }
+    for (int axis = 0; axis < 3; axis++)
+    {
+        if (across[axis] != 0.0f && across[(axis + 1) % 3] == 0.0f && across[(axis + 2) % 3] == 0.0f)
+        {
+            return (f32)(axis * 2 + ((across[axis] > 0.0f) == (screen > 0.0f) ? 1 : 2));
+        }
+    }
+    return 0.0f;
+}
 const GLenum kTextureMaxAnisotropy = 0x84FE;
 const GLenum kMaxTextureMaxAnisotropy = 0x84FF;
 
@@ -760,6 +800,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     gl.glVertexAttribIPointer(8, 2, GL_UNSIGNED_INT, sizeof(RVertex), (void*)offsetof(RVertex, lights));
     gl.glEnableVertexAttribArray(9);
     gl.glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, layer));
+    gl.glEnableVertexAttribArray(10);
+    gl.glVertexAttribPointer(10, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, face));
 
     gl.glGenSamplers(1, &mSamplerNearest);
     gl.glGenSamplers(1, &mSamplerLinear);
@@ -1891,6 +1933,12 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
     for (size_t i = first; i < mBatch.size(); i++)
     {
         mBatch[i].layer = layer;
+    }
+    for (size_t i = first; i + 2 < mBatch.size(); i += 3)
+    {
+        RVertex* pTri = &mBatch[i];
+        const f32 face = pTri[0].ao > 0.0f ? AxisFace(pTri) : 0.0f;
+        pTri[0].face = pTri[1].face = pTri[2].face = face;
     }
 }
 
