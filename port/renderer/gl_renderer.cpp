@@ -183,6 +183,7 @@ const char* kSceneFS =
     // As BelowCeiling in gbh_api.cpp.
     "        float below = max(1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z), smoke);\n"
     "        vec4 s = uLightDir[i];\n"
+    "#ifndef SCENE_NOBEAM\n"
     "        if (s.w > 0.0)\n"
     "        {\n"
     // As Beam in gbh_api.cpp.
@@ -196,7 +197,9 @@ const char* kSceneFS =
     "            spots += uLightCol[i].rgb * beam;\n"
     "            gHaze += uLightCol[i].rgb * beam * 0.12;\n"
     "        }\n"
-    "        else if (att > 0.0) acc += uLightCol[i].rgb * att * below;\n"
+    "        else\n"
+    "#endif\n"
+    "        if (att > 0.0) acc += uLightCol[i].rgb * att * below;\n"
     "    }\n"
     "}\n"
     "vec3 LightSum(float smoke)\n"
@@ -467,6 +470,7 @@ const s32 kLightIndexWidth = 1024;
 const s32 kComposeShadowUnit = 7;
 const u32 kStateMipmap = 1u << 31; // the batch's texture has mip levels and is filtered
 const u32 kStateUnlit = 1u << 30;  // no per pixel lighting (RVertex::lit 0): the enhanced program without it
+const u32 kStateNoBeam = 1u << 29; // per pixel lighting without beams in RVertex::lights: the program without them
 
 // kSceneFS's vFace for a triangle: 1 to 6 for +x, -x, +y, -y, +z, -z when its world corners lie in a plane across that
 // axis, signed as the normal the shader takes from its screen derivatives (cross(dFdx, dFdy)); 0 otherwise. A
@@ -666,19 +670,22 @@ GLuint GLRenderer::CompileSceneProgram()
                                "\n" + kSceneFS;
         const std::string shadowFs = "#define SCENE_SHADOW\n" + fs;
         const std::string unlitFs = "#define SCENE_UNLIT\n" + fs;
+        const std::string noBeamFs = "#define SCENE_NOBEAM\n" + fs;
         const char* pError = "";
-        GLuint progs[3] = {0, 0, 0};
+        GLuint progs[4] = {0, 0, 0, 0};
         progs[0] = CompileProgram(kSceneVS, fs.c_str(), &pError);
         progs[1] = progs[0] ? CompileProgram(kSceneVS, shadowFs.c_str(), &pError) : 0;
         progs[2] = progs[1] ? CompileProgram(kSceneVS, unlitFs.c_str(), &pError) : 0;
-        if (progs[2])
+        progs[3] = progs[2] ? CompileProgram(kSceneVS, noBeamFs.c_str(), &pError) : 0;
+        if (progs[3])
         {
             mShadowProgram = progs[1];
             mUnlitProgram = progs[2];
+            mNoBeamProgram = progs[3];
             mMaxLights = tries[i];
             return progs[0];
         }
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < 4; k++)
         {
             if (progs[k])
             {
@@ -706,6 +713,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     mScene[1].mId = mProgram ? mProgram : mScene[0].mId;
     mScene[2].mId = mProgram ? mShadowProgram : mScene[0].mId;
     mScene[3].mId = mProgram ? mUnlitProgram : mScene[0].mId;
+    mScene[4].mId = mProgram ? mNoBeamProgram : mScene[0].mId;
     mPresentProgram = mScene[0].mId ? CompileProgram(kPresentVS, kPresentFS, ppError) : 0;
     mDownProgram = mPresentProgram ? CompileProgram(kPresentVS, kDownFS, ppError) : 0;
     mBlurProgram = mDownProgram ? CompileProgram(kPresentVS, kBlurFS, ppError) : 0;
@@ -715,7 +723,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     {
         return false;
     }
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 5; i++)
     {
         SceneProgram& sp = mScene[i];
         sp.mScale = gl.glGetUniformLocation(sp.mId, "uScale");
@@ -745,8 +753,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     mUniComposeFlipY = gl.glGetUniformLocation(mComposeProgram, "uFlipY");
     if (mProgram)
     {
-        const GLuint progs[3] = {mProgram, mShadowProgram, mUnlitProgram};
-        for (int i = 0; i < 3; i++)
+        const GLuint progs[4] = {mProgram, mShadowProgram, mUnlitProgram, mNoBeamProgram};
+        for (int i = 0; i < 4; i++)
         {
             gl.glUseProgram(progs[i]);
             gl.glUniformBlockBinding(progs[i], gl.glGetUniformBlockIndex(progs[i], "Lights"), 0);
@@ -966,6 +974,7 @@ void GLRenderer::Shutdown()
         gl.glDeleteProgram(mScene[1].mId);
         gl.glDeleteProgram(mScene[2].mId);
         gl.glDeleteProgram(mScene[3].mId);
+        gl.glDeleteProgram(mScene[4].mId);
     }
     gl.glDeleteProgram(mPresentProgram);
     gl.glDeleteProgram(mDownProgram);
@@ -1734,6 +1743,7 @@ void GLRenderer::SetLights(const RLight* pLights, s32 count, const f32* pAmbient
         col[0] = l.r, col[1] = l.g, col[2] = l.b, col[3] = l.ceiling;
         f32* dir = &data[max * 8 + i * 4];
         dir[0] = l.dx, dir[1] = l.dy, dir[2] = l.width, dir[3] = l.beam;
+        mBeamLight[i] = l.beam > 0.0f;
     }
     if (max > 0)
     {
@@ -1898,6 +1908,23 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
     {
         state |= kStateUnlit;
     }
+    else if (pVerts[0].lights[0] != 0xFFFFFFFFu)
+    {
+        bool beam = false;
+        for (int k = 0; k < 8; k++)
+        {
+            const u32 b = (pVerts[0].lights[k >> 2] >> (8 * (k & 3))) & 255u;
+            if (!b)
+            {
+                break;
+            }
+            beam = beam || mBeamLight[b - 1];
+        }
+        if (!beam)
+        {
+            state |= kStateNoBeam;
+        }
+    }
     const GLuint id = pTex ? pTex->DrawId() : 0;
     if ((s32)mBatch.size() + count > kMaxBatchVerts)
     {
@@ -1977,7 +2004,11 @@ void GLRenderer::Flush()
             appliedClip = d.mClip;
             ApplyClipRect(mClips[d.mClip].mClipping, mClips[d.mClip].mRect);
         }
-        const int program = scene != 1 ? scene : (d.mState & RS_SHADOW) ? 2 : (d.mState & kStateUnlit) ? 3 : 1;
+        const int program = scene != 1                  ? scene
+                            : (d.mState & RS_SHADOW)    ? 2
+                            : (d.mState & kStateUnlit)  ? 3
+                            : (d.mState & kStateNoBeam) ? 4
+                                                        : 1;
         if (program != mBoundScene)
         {
             mBoundScene = program;
