@@ -1438,14 +1438,17 @@ void GLRenderer::ReleaseTexture(RTexture* pTex)
     pTex->mPool = -1;
 }
 
+// Staging: frames the GPU has queued may still sample a layer of a shared array, and writing it would make the driver
+// wait for them. So an upload into storage already in use goes to a stage, a one layer array of its own that this
+// frame's draws sample instead (RTexture::DrawId, DrawLayer), and FinishFrame copies it into the layer.
 void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32* pRgba, RMipmaps mipmaps)
 {
     if (!mReady || !pTex || width <= 0 || height <= 0)
     {
         return;
     }
-    // The draws so far go out before the upload, as the game made them: radeonsi draws a few pixels differently
-    // otherwise, even with draws of other textures only.
+    // The draws so far go out before the upload, in the game's order: a driver may otherwise draw some pixels
+    // differently, even where they sample other textures.
     Flush();
 #if defined(GTA2GL_KEEP_TEXTURES)
     if (pTex->mCopy.data() != pRgba)
@@ -1471,8 +1474,6 @@ void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32*
         ReleaseTexture(pTex);
         fresh = AllocTexture(pTex, width, height, levels, pooled);
     }
-    // A write into an array that frames in flight may still sample can wait for them: the upload goes to an array of
-    // its own.
     const bool stage = !fresh && mCopyImageSubData;
     if (stage)
     {
@@ -1531,7 +1532,8 @@ void GLRenderer::DropStage(RTexture* pTex)
     pTex->mStage = 0;
 }
 
-// After the scene, so that a tiling GPU need not interrupt its pass. Blits instead left the layers black on a driver.
+// After the scene, so that a tiling GPU need not interrupt its pass. glCopyImageSubData: a blit into an array layer is
+// not reliable on every driver.
 void GLRenderer::CopyStagedTextures()
 {
     for (const Stage& s : mStages)
@@ -1976,6 +1978,7 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
     }
 }
 
+// A shadow draw writes only the mask; a primitive without per pixel lighting needs no lights at all.
 int GLRenderer::EnhancedVariant(u32 state)
 {
     if (state & RS_SHADOW)
