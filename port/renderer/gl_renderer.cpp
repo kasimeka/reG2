@@ -1954,26 +1954,22 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
     mDraws.back().mCount += count;
     const size_t first = mBatch.size();
     mBatch.insert(mBatch.end(), pVerts, pVerts + count);
-    // A triangle of one depth interpolates alike at any w; w 1 keeps clip coordinates and 1/w in range for low precision
-    // GPUs (the HUD comes with 1/w 0.0001).
+    const f32 layer = pTex ? (f32)pTex->DrawLayer() : 0.0f;
     for (size_t i = first; i + 2 < mBatch.size(); i += 3)
     {
         RVertex* pTri = &mBatch[i];
+        // A triangle of one depth interpolates alike at any w; w 1 keeps clip coordinates and 1/w in range for low
+        // precision GPUs (the HUD comes with 1/w 0.0001).
         if (pTri[0].rhw == pTri[1].rhw && pTri[0].rhw == pTri[2].rhw)
         {
             pTri[0].rhw = pTri[1].rhw = pTri[2].rhw = 1.0f;
         }
-    }
-    const f32 layer = pTex ? (f32)pTex->DrawLayer() : 0.0f;
-    for (size_t i = first; i < mBatch.size(); i++)
-    {
-        mBatch[i].layer = layer;
-    }
-    for (size_t i = first; i + 2 < mBatch.size(); i += 3)
-    {
-        RVertex* pTri = &mBatch[i];
         const f32 face = pTri[0].ao > 0.0f ? AxisFace(pTri) : 0.0f;
-        pTri[0].face = pTri[1].face = pTri[2].face = face;
+        for (int c = 0; c < 3; c++)
+        {
+            pTri[c].layer = layer;
+            pTri[c].face = face;
+        }
     }
 }
 
