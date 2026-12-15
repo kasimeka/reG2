@@ -1993,11 +1993,7 @@ void GLRenderer::Flush()
 {
     if (mBatch.empty() || !mReady)
     {
-        mBatch.clear();
-        mDraws.clear();
-        mClips.clear();
-        mBatchClip = -1;
-        mBatchTex = 0;
+        ResetBatch();
         return;
     }
     const bool enhanced = mProgram && (mOptions.mBloom > 0.0f || mOptions.mPerPixelLighting || mTargetsShadows || mAoStrength > 0.0f);
@@ -2062,6 +2058,11 @@ void GLRenderer::Flush()
     {
         ApplyClip();
     }
+    ResetBatch();
+}
+
+void GLRenderer::ResetBatch()
+{
     mBatch.clear();
     mDraws.clear();
     mClips.clear();

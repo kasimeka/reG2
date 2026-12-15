@@ -295,6 +295,7 @@ class GLRenderer : public IRenderer
     std::vector<BatchClip> mClips;
     s32 mBatchClip = -1; // the current clip's entry in mClips, -1 before its first draw
     std::vector<RVertex> mBatch;
+    void ResetBatch();
     GLuint mBatchTex; // array texture of the last draw, 0 for none
     u32 mBatchState;
     u32 mAppliedState;
