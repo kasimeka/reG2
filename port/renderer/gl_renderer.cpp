@@ -1835,36 +1835,47 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
     BindTarget();
 }
 
-void GLRenderer::ApplyState(u32 state)
+void GLRenderer::ApplyState(u32 state, int smooth)
 {
-    if (mStateValid && state == mAppliedState)
+    // The blend and the sampler belong to the context, the uniforms to the program in use (mBoundScene).
+    if (!mStateValid || state != mAppliedState)
     {
-        return;
+        // A shadow keeps the colour (it writes zero) and takes the larger of the shadow masks.
+        gl.glBlendEquation((state & RS_SHADOW) ? GL_MAX : GL_FUNC_ADD);
+        if (state & RS_BLEND_ADD)
+        {
+            gl.glEnable(GL_BLEND);
+            gl.glBlendFunc(GL_ONE, mTargetsShadows ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+        }
+        else if (state & RS_BLEND_ALPHA)
+        {
+            gl.glEnable(GL_BLEND);
+            gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        else
+        {
+            gl.glDisable(GL_BLEND);
+        }
+        gl.glBindSampler(0, (state & kStateMipmap) ? mSamplerMip : (state & RS_FILTER_LINEAR) ? mSamplerLinear : mSamplerNearest);
+        mAppliedState = state;
+        mStateValid = true;
     }
-    // A shadow keeps the colour (it writes zero) and takes the larger of the shadow masks.
-    gl.glBlendEquation((state & RS_SHADOW) ? GL_MAX : GL_FUNC_ADD);
-    if (state & RS_BLEND_ADD)
+    SceneProgram& sp = mScene[mBoundScene];
+    const bool fresh = sp.mEpoch != mEpoch;
+    sp.mEpoch = mEpoch;
+    if (fresh || sp.mScaleSet[0] != 2.0f / mLogicalW || sp.mScaleSet[1] != 2.0f / mLogicalH)
     {
-        gl.glEnable(GL_BLEND);
-        gl.glBlendFunc(GL_ONE, mTargetsShadows ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+        sp.mScaleSet[0] = 2.0f / mLogicalW;
+        sp.mScaleSet[1] = 2.0f / mLogicalH;
+        gl.glUniform2f(sp.mScale, sp.mScaleSet[0], sp.mScaleSet[1]);
     }
-    else if (state & RS_BLEND_ALPHA)
+    if (fresh || smooth != sp.mSmoothSet)
     {
-        gl.glEnable(GL_BLEND);
-        gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    }
-    else
-    {
-        gl.glDisable(GL_BLEND);
-    }
-    const SceneProgram& sp = mScene[mBoundScene];
-    gl.glUniform1i(sp.mUseTex, (state & RS_NO_TEXTURE) ? 0 : 1);
-    if (mActiveScene == kSceneEnhanced)
-    {
-        gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
+        sp.mSmoothSet = smooth;
+        gl.glUniform1i(sp.mSmooth, smooth);
     }
     // The values that do not depend on the state: their changes all clear mStateValid.
-    if (mActiveScene == kSceneEnhanced && !mStateValid)
+    if (fresh && mActiveScene == kSceneEnhanced)
     {
         gl.glUniform1i(sp.mPerPixel, mOptions.mPerPixelLighting ? 1 : 0);
         gl.glUniform1i(sp.mNumLights, mNumLights);
@@ -1876,7 +1887,16 @@ void GLRenderer::ApplyState(u32 state)
         gl.glUniform1i(sp.mAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
         gl.glUniform3f(sp.mAoGrid, (f32)mAoGrid[0], (f32)mAoGrid[1], (f32)mAoGrid[2]);
     }
-    gl.glBindSampler(0, (state & kStateMipmap) ? mSamplerMip : (state & RS_FILTER_LINEAR) ? mSamplerLinear : mSamplerNearest);
+    if (!fresh && state == sp.mState)
+    {
+        return;
+    }
+    sp.mState = state;
+    gl.glUniform1i(sp.mUseTex, (state & RS_NO_TEXTURE) ? 0 : 1);
+    if (mActiveScene == kSceneEnhanced)
+    {
+        gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
+    }
     if (state & RS_PIXEL_EXACT)
     {
         gl.glUniform2f(sp.mOffset, 0.0f, 0.0f);
@@ -1894,8 +1914,6 @@ void GLRenderer::ApplyState(u32 state)
         gl.glUniform2f(sp.mOffset, mOffsetX, mOffsetY);
         gl.glUniform1f(sp.mSampleShift, mSampleShift);
     }
-    mAppliedState = state;
-    mStateValid = true;
 }
 
 bool GLRenderer::ListsBeam(const u32* pLights) const
@@ -2013,6 +2031,7 @@ void GLRenderer::Flush()
         gl.glBindVertexArray(mVao);
         gl.glActiveTexture(GL_TEXTURE0);
         mBoundScene = -1;
+        mEpoch++;
     }
     gl.glBindBuffer(GL_ARRAY_BUFFER, mVbo);
     gl.glBufferData(GL_ARRAY_BUFFER, mBatch.size() * sizeof(RVertex), &mBatch[0], GL_STREAM_DRAW);
@@ -2029,28 +2048,14 @@ void GLRenderer::Flush()
         {
             mBoundScene = program;
             gl.glUseProgram(mScene[program].mId);
-            mStateValid = false;
-            mFlushScale[0] = 0.0f;
-            mFlushSmooth = -1;
-        }
-        if (mFlushScale[0] != 2.0f / mLogicalW || mFlushScale[1] != 2.0f / mLogicalH)
-        {
-            mFlushScale[0] = 2.0f / mLogicalW;
-            mFlushScale[1] = 2.0f / mLogicalH;
-            gl.glUniform2f(mScene[program].mScale, mFlushScale[0], mFlushScale[1]);
         }
         const int smooth = mSmoothMagnify ? !(d.mState & RS_TEXELS)
                            : mOptions.mTextureFilter == 4 && (d.mState & RS_FILTER_LINEAR) ? 2
                                                                                             : 0;
-        if (smooth != mFlushSmooth)
-        {
-            mFlushSmooth = smooth;
-            gl.glUniform1i(mScene[program].mSmooth, smooth);
-        }
         gl.glBindTexture(GL_TEXTURE_2D_ARRAY, d.mTex ? d.mTex : mWhiteTex);
         const u32 state = mOptions.mTextureFilter == 3 && !mSmoothMagnify ? d.mState & ~RS_FILTER_LINEAR : d.mState;
         const bool mipmap = mOptions.Mipmaps() && d.mTex && d.mLevels > 1 && (state & (RS_FILTER_LINEAR | RS_PIXEL_EXACT)) == RS_FILTER_LINEAR;
-        ApplyState(mipmap ? state | kStateMipmap : state);
+        ApplyState(mipmap ? state | kStateMipmap : state, smooth);
         gl.glDrawArrays(GL_TRIANGLES, d.mFirst, (GLsizei)d.mCount);
         mDrawCalls++;
     }

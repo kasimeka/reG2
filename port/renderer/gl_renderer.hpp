@@ -118,7 +118,7 @@ class GLRenderer : public IRenderer
     bool HazeProgram();
     void Flush();
     void BindTarget();
-    void ApplyState(u32 state);
+    void ApplyState(u32 state, int smooth);
     void CreateTargets();
     void CreateMultisampleTarget(GLenum colourFormat);
     void ResolveMultisample();
@@ -192,8 +192,15 @@ class GLRenderer : public IRenderer
         GLuint mId;
         GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
         GLint mLightGrid, mAoGrid, mAo, mAoDebug;
+        // The uniforms as last set, valid while mEpoch is the renderer's: a program keeps them while others draw.
+        u32 mEpoch;
+        u32 mState;
+        f32 mScaleSet[2];
+        int mSmoothSet;
     };
-    SceneProgram mScene[kSceneCount];
+    SceneProgram mScene[kSceneCount] = {};
+    // Moves on whenever mStateValid is lost: each program then gets all its uniforms again.
+    u32 mEpoch = 1;
     // The enhanced program's variant for a draw's state.
     static int EnhancedVariant(u32 state);
     int mActiveScene;
@@ -300,9 +307,6 @@ class GLRenderer : public IRenderer
     u32 mBatchState;
     u32 mAppliedState;
     bool mStateValid;
-    // While mStateValid, what the last Flush set that the next may keep (each call costs in a browser).
-    f32 mFlushScale[2] = {0.0f, 0.0f};
-    int mFlushSmooth = -1;
 
     f32 mOffsetX;
     f32 mOffsetY;
