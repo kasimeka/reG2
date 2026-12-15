@@ -98,6 +98,8 @@ f32 gLightScale = 1.0f;
 f32 gAoStrength;
 // The game's tile and sprite vertices (port_SetGameVerts): pVerts[4..7] are world positions, LIGHTING or not.
 const void* gpGameVerts[2];
+// The HUD's quad (port_SetGameVerts): FLAG_LIGHTING on it, but nothing after its corners.
+const void* gpScreenVerts;
 // The last blocks port_SetOcclusion gave, sent again to a new renderer (gbh_InitDLL) at its first scene.
 const u8* gpAoCells;
 s32 gAoSize[3];
@@ -785,7 +787,7 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
     // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.
     const bool occluded = gAoStrength > 0.0f && ((flags & FLAG_LIGHTING) || pVerts == gpGameVerts[0] || pVerts == gpGameVerts[1]) &&
-                          !softShadow && !(flags & FLAG_INTERNAL_BLIT);
+                          !softShadow && !(flags & FLAG_INTERNAL_BLIT) && pVerts != gpScreenVerts;
     f32 aoShare[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     u32 unlit[4];
     const u32 numNear = lit || shadowLit ? NearLights(pVerts + 4, count) : 0;
@@ -1338,11 +1340,13 @@ void port_SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 s
     }
 }
 
-// The game's tile and sprite vertex arrays, for ambient occlusion without LIGHTING's flag.
-void port_SetGameVerts(const void* pTileVerts, const void* pSpriteVerts)
+// The game's tile and sprite vertex arrays, for ambient occlusion without LIGHTING's flag, and its HUD quad, without
+// world positions.
+void port_SetGameVerts(const void* pTileVerts, const void* pSpriteVerts, const void* pScreenVerts)
 {
     gpGameVerts[0] = pTileVerts;
     gpGameVerts[1] = pSpriteVerts;
+    gpScreenVerts = pScreenVerts;
 }
 
 // The level's ambient light in colour, and the scale of the lights added after it.

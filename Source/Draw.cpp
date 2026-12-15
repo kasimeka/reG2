@@ -24,6 +24,13 @@ enum
 DEFINE_GLOBAL_INIT(Fix16, kFpOne_706A6C, Fix16(1), 0x706A6C);
 DEFINE_GLOBAL_INIT(Ang16, kAngZero_706C3C, Ang16(0), 0x706C3C);
 DEFINE_STATIC_GLOBAL(QuadVerts, sQuadVerts, 0x706B88);
+#if defined(GTA2_PORT_SDL)
+// Port: the HUD's and the text's quad, which has no world positions after its 4 corners (port/src/ambient_occlusion.cpp).
+const void* port_ScreenQuadVerts()
+{
+    return sQuadVerts.mVerts;
+}
+#endif
 EXTERN_GLOBAL(u32, gLightingDrawFlag);
 
 EXTERN_GLOBAL(s32, window_width);
