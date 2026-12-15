@@ -334,6 +334,12 @@ void SyncOptions()
     gLightsDirty = true;
 }
 
+// The lights that are on: those UploadLights gives the renderer.
+bool Uploaded(const LightInternal& l)
+{
+    return (l.mFlags & 0x30000) == 0x10000;
+}
+
 void UploadLights()
 {
     static RLight sLights[256];
@@ -341,7 +347,7 @@ void UploadLights()
     for (u32 j = 0; j < gNumLights; j++)
     {
         const LightInternal& l = gLights[j];
-        if ((l.mFlags & 0x30000) != 0x10000)
+        if (!Uploaded(l))
         {
             continue;
         }
@@ -440,9 +446,7 @@ f32 Ambient(s32 i, u32 channel)
 
 // The lights that can reach a primitive, in their order: those LightVertex skips at every corner are left out.
 u16 gNearLights[256];
-// Their indices among the lights UploadLights gives the renderer.
-u8 gNearUploaded[256];
-// Each light's index among those (BuildNearGrid).
+// Each light's index among those UploadLights gives the renderer (BuildNearGrid).
 u8 gUploadedIndex[256];
 
 // The lights binned by the cells of the map their reach overlaps (a bit per light), so that a primitive looks only
@@ -473,7 +477,7 @@ void BuildNearGrid()
     for (u32 j = 0; j < gNumLights; j++)
     {
         const LightInternal& light = gLights[j];
-        if ((light.mFlags & 0x30000) != 0x10000)
+        if (!Uploaded(light))
         {
             continue;
         }
@@ -502,7 +506,7 @@ void BuildNearGrid()
     for (u32 j = 0; j < gNumLights; j++)
     {
         const LightInternal& light = gLights[j];
-        if ((light.mFlags & 0x30000) != 0x10000)
+        if (!Uploaded(light))
         {
             continue;
         }
@@ -568,7 +572,6 @@ u32 NearLights(const Vert* pWorld, s32 count)
             {
                 continue;
             }
-            gNearUploaded[n] = gUploadedIndex[j];
             gNearLights[n++] = (u16)j;
         }
     }
@@ -592,7 +595,7 @@ u32 LightVertex(const Vert& vert, u8 shade, u32 colour, u32 numNear, f32* pAoSha
     for (u32 k = 0; k < numNear; k++)
     {
         const LightInternal& light = gLights[gNearLights[k]];
-        if ((light.mFlags & 0x30000) != 0x10000)
+        if (!Uploaded(light))
         {
             continue;
         }
@@ -792,13 +795,14 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     {
         for (u32 k = 0; k < numNear; k++)
         {
-            if (k >= 8 || gNearUploaded[k] >= 255)
+            const u32 index = gUploadedIndex[gNearLights[k]];
+            if (k >= 8 || index >= 255)
             {
                 lightList[0] = ~0u;
                 lightList[1] = 0;
                 break;
             }
-            lightList[k >> 2] |= (u32)(gNearUploaded[k] + 1) << (8 * (k & 3));
+            lightList[k >> 2] |= (index + 1) << (8 * (k & 3));
         }
     }
     if (lit)
