@@ -1240,28 +1240,31 @@ void GLRenderer::BindTarget()
             const GLenum colour = GL_COLOR_ATTACHMENT0;
             mInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
         }
-        // Cleared rather than invalidated: the CPU surface (CompositeSurface) leaves it as it is under the menus.
+        // The bloom source is cleared, not invalidated: under the menus the CPU surface (CompositeSurface) covers the
+        // colour but writes no bloom.
         if (mTargetsBloom)
         {
-            gl.glDisable(GL_SCISSOR_TEST);
-            const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-            gl.glClearBufferfv(GL_COLOR, 1, zero);
-            ApplyClip();
+            ClearDrawBuffer(1);
         }
     }
+    // The last frame's shadow mask, read by its final pass, is cleared as this frame's drawing starts: a tiling GPU
+    // then clears it in its tile memory.
     if (mShadowClearPending)
     {
-        // The last frame's mask, read by its final pass: cleared as the next frame's drawing starts, which a tiler
-        // does in its tile memory.
         mShadowClearPending = false;
         if (mTargetsShadows)
         {
-            gl.glDisable(GL_SCISSOR_TEST);
-            const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-            gl.glClearBufferfv(GL_COLOR, 2, zero);
-            ApplyClip();
+            ClearDrawBuffer(2);
         }
     }
+}
+
+void GLRenderer::ClearDrawBuffer(GLint buffer)
+{
+    gl.glDisable(GL_SCISSOR_TEST);
+    const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    gl.glClearBufferfv(GL_COLOR, buffer, zero);
+    ApplyClip();
 }
 
 void GLRenderer::Clear(u8 r, u8 g, u8 b, s32 left, s32 top, s32 right, s32 bottom)

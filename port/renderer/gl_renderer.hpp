@@ -124,6 +124,8 @@ class GLRenderer : public IRenderer
     void ResolveMultisample();
     void BlitColour(GLuint src, bool srcRenderbuffer, GLuint dstTex, s32 x0, s32 y0, s32 x1, s32 y1);
     void SetDrawBuffers();
+    // One of the bound target's draw buffers cleared to 0, whatever the clip.
+    void ClearDrawBuffer(GLint buffer);
     void ApplyTextureFilter();
     void DrawFullscreen();
     GLuint CompileProgram(const char* vs, const char* fs, const char** ppError);
