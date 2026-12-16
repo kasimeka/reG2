@@ -1,0 +1,23 @@
+--- a/common/net/maps.hpp
++++ b/common/net/maps.hpp
+@@ -1,15 +1,14 @@
+-// port/net (port/docs/netcode.md, "Running"): the multiplayer maps (data/<name>.mmp) and a server's map lists.
++// port/net (port/docs/netcode.md, "Running"): the multiplayer maps (data/<name>.mmp).
+ #pragma once
+ #include "engine/engine.hpp"
+-#include "session/server.hpp"
+ #include <string>
+ 
+ namespace net
+ {
+-// A server's maps: the first (<map>, or the rotation's first) into sc.game, the rotation (<maps>, comma-separated; with
+-// neither, every map of data/, net::OneOfEachMap) and what a vote chooses from (the rotation, else every map there is);
+-// sc.game.players in: --players (0: NET_MAX_PLAYERS), the slots of every map; false: an error, printed
+-bool SetUpMaps(const std::string& map, const std::string& maps, ServerConfig& sc);
++// data/<name>.mmp's files into <g> ([MapFiles] GMPFile, STYFile, SCRFile) and the players it is made for into <players>
++// (net::MapPlayers); false: no such map (printed if <required>), one of its files missing, names a client would refuse
++// (net::BareFileName) or a script without players, printed. A server's map lists build on it (reG2's port/net)
++bool ReadMmp(const std::string& name, engine::NetworkGame& g, bool required, int* players);
+ // The name players know a map by: data/<name>.mmp's Description without its " 6player" ("Face Off" for mp5-6p), as
+ // the original lobby listed them; <name> without one
+ std::string MapTitle(const std::string& name);

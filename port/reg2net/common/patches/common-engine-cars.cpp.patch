@@ -1,0 +1,11 @@
+--- a/common/net/engine/cars.cpp
++++ b/common/net/engine/cars.cpp
+@@ -52,7 +52,7 @@
+ #undef PM
+ const size_t kPhysicsCount = sizeof(kPhysics) / sizeof(kPhysics[0]);
+ // mCp1.x: 0 only for a car without physics (nobody is at x 0)
+-const int kCp1X = net::engine::MemberIndex(kPhysics, kPhysicsCount, offsetof(CarPhysics, mCp1.x));
++const int kCp1X = net::engine::MemberIndex(kPhysics, kPhysicsCount, "mCp1.x");
+ static_assert(net::engine::kCarPhysics + sizeof(kPhysics) / sizeof(kPhysics[0]) <= net::kMaxFields, "a car's fields");
+ 
+ } // namespace

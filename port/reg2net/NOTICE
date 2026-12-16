@@ -1,0 +1,27 @@
+reG2, the native port of gta2_re
+Copyright (C) 2026 the reG2 contributors
+
+The port's own code (port/, except port/3rdParty/, which keeps its own licenses) and the
+build and release workflows (.github/) are free software: you can redistribute them and/or
+modify them under the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any later version.
+The license text is in port/LICENSE.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+Additional permission under GNU AGPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it with the game
+code reconstructed by gta2_re (the Source/ folder of this repository, or a modified version
+of it), the licensors of this Program grant you additional permission to convey the resulting
+work. This permission does not license that game code, which is not ours to license.
+
+Additional term under GNU AGPL version 3 section 7(b)
+
+Modified versions, and works based on this Program, must keep this attribution in their
+Appropriate Legal Notices and in their documentation: "Based on reG2,
+https://github.com/reG2-project/reG2".
+
+reG2 includes no game data. Grand Theft Auto and GTA2 are trademarks of Take-Two Interactive.

@@ -1,0 +1,14 @@
+--- a/common/net/engine/scoreboard.cpp
++++ b/common/net/engine/scoreboard.cpp
+@@ -343,6 +343,11 @@
+     gStandingsType = gameType;
+ }
+ 
++const std::vector<net::engine::PlayerRow>& net::engine::Standings()
++{
++    return gStandings;
++}
++
+ bool net::engine::DrawStandings()
+ {
+     size_t you = 0;

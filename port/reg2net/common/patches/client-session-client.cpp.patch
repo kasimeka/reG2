@@ -1,0 +1,42 @@
+--- a/client/net/session/client.cpp
++++ b/client/net/session/client.cpp
+@@ -3,6 +3,7 @@
+ #include "client.hpp"
+ #include "env.hpp"
+ #include "../maps.hpp"
++#include "reg2client/host.hpp"
+ #include <algorithm>
+ #include <ctype.h>
+ #include <chrono>
+@@ -205,19 +206,16 @@
+     return false;
+ }
+ 
+-// The same map as the server's: its files as the server has them, else <error> says which differs
++// The same map as the server's, as far as the host checks (MapFiles::Differing), else <error> says which file differs
+ static bool SameMap(const std::string& map, const std::string& gmp, const std::string& sty, const std::string& scr, const net::MapPrint& print,
+                     std::string* error)
+ {
+-    const std::string* differs = net::engine::DataFileCrc(gmp) != print.gmp   ? &gmp
+-                                 : net::engine::DataFileCrc(sty) != print.sty ? &sty
+-                                 : net::engine::DataFileCrc(scr) != print.scr ? &scr
+-                                                                              : NULL;
++    const char* differs = reg2client::MapFiles::Differing(gmp.c_str(), sty.c_str(), scr.c_str(), print.gmp, print.sty, print.scr);
+     if (!differs)
+     {
+         return true;
+     }
+-    *error = "your copy of " + map + " differs from the server's (data/" + *differs + ")";
++    *error = "your copy of " + map + " differs from the server's (data/" + differs + ")";
+     return false;
+ }
+ 
+@@ -814,7 +812,7 @@
+     BitReader r(e.data.data(), e.data.size());
+     r.Bits(8);
+     const uint32_t sent = r.Bits(32);
+-    const uint32_t sample = (uint32_t)NowMs() - sent;
++    const uint32_t sample = (uint32_t)(e.receivedMs ? e.receivedMs : NowMs()) - sent; // reg2client: as it came
+     if (sample < 10000) // A pong from before a reconnect or a clock wrap, dropped
+     {
+         mPingMs = mPingMs ? (mPingMs * 3 + sample) / 4 : sample;

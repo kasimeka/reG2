@@ -3,6 +3,7 @@
 #include "port_exports.hpp"
 #include "cmdlog.hpp"
 #include "renderer.hpp"
+#include <algorithm>
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
@@ -82,6 +83,8 @@ PalEntry* gPals[16384];
 std::vector<ImageEntry> gImages;
 LightInternal gLights[256];
 u32 gNumLights;
+// Bumped whenever the lights are reset, added or removed: NearLights' grid follows it.
+u32 gLightsVersion;
 // Whether the last gbh_AddLight found room and kept the light, for port_LampLight.
 bool gLightAdded;
 // The blocks MapRenderer walks at layer 0, its widest (gbh_SetCamera): lights that reach none are left out.
@@ -95,6 +98,8 @@ f32 gLightScale = 1.0f;
 f32 gAoStrength;
 // The game's tile and sprite vertices (port_SetGameVerts): pVerts[4..7] are world positions, LIGHTING or not.
 const void* gpGameVerts[2];
+// The HUD's quad (port_SetGameVerts): FLAG_LIGHTING on it, but nothing after its corners.
+const void* gpScreenVerts;
 // The last blocks port_SetOcclusion gave, sent again to a new renderer (gbh_InitDLL) at its first scene.
 const u8* gpAoCells;
 s32 gAoSize[3];
@@ -153,6 +158,8 @@ u32 gOptionsGeneration = ~0u;
 u32 gTextureEpoch;  // bumped when every texture has to be converted again
 bool gLightsDirty = true;
 std::vector<u32> gConvertBuffer;
+// Textures converted at the next scene (port_PreloadTexture).
+std::vector<STexture*> gPreload;
 
 // The original keeps textures in square cache slots of 8..256 texels (0xe107e0), with the last column
 // and row repeated once; UVs are normalised by the slot size. Same here, so UVs match bit for bit.
@@ -329,6 +336,12 @@ void SyncOptions()
     gLightsDirty = true;
 }
 
+// The lights that are on: those UploadLights gives the renderer.
+bool Uploaded(const LightInternal& l)
+{
+    return (l.mFlags & 0x30000) == 0x10000;
+}
+
 void UploadLights()
 {
     static RLight sLights[256];
@@ -336,7 +349,7 @@ void UploadLights()
     for (u32 j = 0; j < gNumLights; j++)
     {
         const LightInternal& l = gLights[j];
-        if ((l.mFlags & 0x30000) != 0x10000)
+        if (!Uploaded(l))
         {
             continue;
         }
@@ -435,6 +448,82 @@ f32 Ambient(s32 i, u32 channel)
 
 // The lights that can reach a primitive, in their order: those LightVertex skips at every corner are left out.
 u16 gNearLights[256];
+// Each light's index among those UploadLights gives the renderer (BuildNearGrid).
+u8 gUploadedIndex[256];
+
+// The lights binned by the cells of the map their reach overlaps (a bit per light), so that a primitive looks only
+// at those of its cells. Rebuilt when the lights change (gLightsVersion).
+struct NearGrid
+{
+    u32 mVersion = ~0u;
+    f32 mX0, mY0, mInv;
+    s32 mW, mH;
+    std::vector<uint64_t> mMasks; // 4 per cell
+} gNearGrid;
+
+const s32 kMaxNearCells = 4096;
+
+// A light's reach on the grid: a little more than the sqrt(1.001) NearLights' test allows, rounding included.
+f32 GridReach(const LightInternal& light)
+{
+    return light.mRadius * 1.001f + 0.01f;
+}
+
+void BuildNearGrid()
+{
+    NearGrid& g = gNearGrid;
+    g.mVersion = gLightsVersion;
+    g.mW = g.mH = 0;
+    f32 x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+    u32 uploaded = 0;
+    for (u32 j = 0; j < gNumLights; j++)
+    {
+        const LightInternal& light = gLights[j];
+        if (!Uploaded(light))
+        {
+            continue;
+        }
+        gUploadedIndex[j] = (u8)uploaded++;
+        const f32 r = GridReach(light);
+        x0 = light.mX - r < x0 ? light.mX - r : x0;
+        y0 = light.mY - r < y0 ? light.mY - r : y0;
+        x1 = light.mX + r > x1 ? light.mX + r : x1;
+        y1 = light.mY + r > y1 ? light.mY + r : y1;
+    }
+    if (!(x0 <= x1 && y0 <= y1) || x1 - x0 > 1e6f || y1 - y0 > 1e6f)
+    {
+        return;
+    }
+    f32 cell = 1.0f;
+    while ((x1 - x0) / cell * ((y1 - y0) / cell) > (f32)kMaxNearCells)
+    {
+        cell *= 2.0f;
+    }
+    g.mX0 = x0;
+    g.mY0 = y0;
+    g.mInv = 1.0f / cell;
+    g.mW = (s32)((x1 - x0) * g.mInv) + 1;
+    g.mH = (s32)((y1 - y0) * g.mInv) + 1;
+    g.mMasks.assign((size_t)g.mW * g.mH * 4, 0);
+    for (u32 j = 0; j < gNumLights; j++)
+    {
+        const LightInternal& light = gLights[j];
+        if (!Uploaded(light))
+        {
+            continue;
+        }
+        const f32 r = GridReach(light);
+        const s32 cx0 = (s32)((light.mX - r - x0) * g.mInv), cx1 = (s32)((light.mX + r - x0) * g.mInv);
+        const s32 cy0 = (s32)((light.mY - r - y0) * g.mInv), cy1 = (s32)((light.mY + r - y0) * g.mInv);
+        for (s32 cy = cy0 < 0 ? 0 : cy0; cy <= cy1 && cy < g.mH; cy++)
+        {
+            for (s32 cx = cx0 < 0 ? 0 : cx0; cx <= cx1 && cx < g.mW; cx++)
+            {
+                g.mMasks[((size_t)cy * g.mW + cx) * 4 + (j >> 6)] |= 1ull << (j & 63);
+            }
+        }
+    }
+}
 
 u32 NearLights(const Vert* pWorld, s32 count)
 {
@@ -448,23 +537,45 @@ u32 NearLights(const Vert* pWorld, s32 count)
         z0 = pWorld[i].z < z0 ? pWorld[i].z : z0;
         z1 = pWorld[i].z > z1 ? pWorld[i].z : z1;
     }
-    u32 n = 0;
-    for (u32 j = 0; j < gNumLights; j++)
+    if (gNearGrid.mVersion != gLightsVersion)
     {
-        const LightInternal& light = gLights[j];
-        if ((light.mFlags & 0x30000) != 0x10000)
+        BuildNearGrid();
+    }
+    const NearGrid& g = gNearGrid;
+    uint64_t mask[4] = {0, 0, 0, 0};
+    const f32 fx0 = (x0 - g.mX0) * g.mInv, fx1 = (x1 - g.mX0) * g.mInv;
+    const f32 fy0 = (y0 - g.mY0) * g.mInv, fy1 = (y1 - g.mY0) * g.mInv;
+    if (!g.mW || !(fx1 >= 0.0f && fy1 >= 0.0f && fx0 < (f32)g.mW && fy0 < (f32)g.mH))
+    {
+        return 0;
+    }
+    const s32 cx0 = fx0 > 0.0f ? (s32)fx0 : 0, cy0 = fy0 > 0.0f ? (s32)fy0 : 0;
+    const s32 cx1 = fx1 < (f32)(g.mW - 1) ? (s32)fx1 : g.mW - 1, cy1 = fy1 < (f32)(g.mH - 1) ? (s32)fy1 : g.mH - 1;
+    for (s32 cy = cy0; cy <= cy1; cy++)
+    {
+        const uint64_t* pCell = &g.mMasks[((size_t)cy * g.mW + cx0) * 4];
+        for (s32 cx = cx0; cx <= cx1; cx++, pCell += 4)
         {
-            continue;
+            mask[0] |= pCell[0], mask[1] |= pCell[1], mask[2] |= pCell[2], mask[3] |= pCell[3];
         }
-        // No corner is nearer on any axis; the margin covers rounding against LightVertex's own distance.
-        const f32 dx = light.mX < x0 ? x0 - light.mX : (light.mX > x1 ? light.mX - x1 : 0.0f);
-        const f32 dy = light.mY < y0 ? y0 - light.mY : (light.mY > y1 ? light.mY - y1 : 0.0f);
-        const f32 dz = light.mZ < z0 ? z0 - light.mZ : (light.mZ > z1 ? light.mZ - z1 : 0.0f);
-        if (dx * dx + dy * dy + dz * dz > light.mRadiusSquared * 1.001f)
+    }
+    u32 n = 0;
+    for (u32 w = 0; w < 4; w++)
+    {
+        for (uint64_t m = mask[w]; m; m &= m - 1)
         {
-            continue;
+            const u32 j = w * 64 + (u32)__builtin_ctzll(m);
+            const LightInternal& light = gLights[j];
+            // No corner is nearer on any axis; the margin covers rounding against LightVertex's own distance.
+            const f32 dx = light.mX < x0 ? x0 - light.mX : (light.mX > x1 ? light.mX - x1 : 0.0f);
+            const f32 dy = light.mY < y0 ? y0 - light.mY : (light.mY > y1 ? light.mY - y1 : 0.0f);
+            const f32 dz = light.mZ < z0 ? z0 - light.mZ : (light.mZ > z1 ? light.mZ - z1 : 0.0f);
+            if (dx * dx + dy * dy + dz * dz > light.mRadiusSquared * 1.001f)
+            {
+                continue;
+            }
+            gNearLights[n++] = (u16)j;
         }
-        gNearLights[n++] = (u16)j;
     }
     return n;
 }
@@ -486,7 +597,7 @@ u32 LightVertex(const Vert& vert, u8 shade, u32 colour, u32 numNear, f32* pAoSha
     for (u32 k = 0; k < numNear; k++)
     {
         const LightInternal& light = gLights[gNearLights[k]];
-        if ((light.mFlags & 0x30000) != 0x10000)
+        if (!Uploaded(light))
         {
             continue;
         }
@@ -676,15 +787,36 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
     // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.
     const bool occluded = gAoStrength > 0.0f && ((flags & FLAG_LIGHTING) || pVerts == gpGameVerts[0] || pVerts == gpGameVerts[1]) &&
-                          !softShadow && !(flags & FLAG_INTERNAL_BLIT);
+                          !softShadow && !(flags & FLAG_INTERNAL_BLIT) && pVerts != gpScreenVerts;
     f32 aoShare[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     u32 unlit[4];
-    const u32 numNear = lit || (shadowLit && !perPixel) ? NearLights(pVerts + 4, count) : 0;
+    const u32 numNear = lit || shadowLit ? NearLights(pVerts + 4, count) : 0;
+    // The shader's list of them (RVertex::lights): indices + 1 in bytes, or ~0u for its light grid.
+    u32 lightList[2] = {0, 0};
+    if (perPixel)
+    {
+        for (u32 k = 0; k < numNear; k++)
+        {
+            const u32 index = gUploadedIndex[gNearLights[k]];
+            if (k >= 8 || index >= 255)
+            {
+                lightList[0] = ~0u;
+                lightList[1] = 0;
+                break;
+            }
+            lightList[k >> 2] |= (index + 1) << (8 * (k & 3));
+        }
+    }
     if (lit)
     {
         for (s32 i = 0; i < count; i++)
         {
             unlit[i] = pVerts[i].diff;
+            // The shader lights it from the unlit colour: the lit one goes unused, the occlusion share need only be over 0.
+            if (perPixel)
+            {
+                continue;
+            }
             if (flags & FLAG_TINTED)
             {
                 const u32 light = LightVertex(pVerts[i + 4], shade, 0xFFFFFFu, numNear, occluded ? &aoShare[i] : NULL, true);
@@ -781,6 +913,8 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
             rv[i].wx = rv[i].wy = rv[i].wz = 0.0f;
         }
         rv[i].ao = occluded ? aoShare[i] : 0.0f;
+        rv[i].lights[0] = lightList[0];
+        rv[i].lights[1] = lightList[1];
     }
     RVertex tris[6];
     s32 n = 3;
@@ -828,6 +962,7 @@ void DrawColouredQuad(f32 l, f32 t, f32 r, f32 b, u32 argb)
         v[i].shade = 0.0f;
         v[i].lit = 0.0f;
         v[i].ao = 0.0f;
+        v[i].lights[0] = v[i].lights[1] = 0;
     }
     gRenderer->DrawTriangles(v, 6, 0, 0);
 }
@@ -927,6 +1062,11 @@ GBH_EXPORT void GTA2_CC gbh_BeginScene()
     gGlobals.mNumPolysDrawn = 0;
     gSceneCount++;
     SyncOptions();
+    for (size_t i = 0; i < gPreload.size(); i++)
+    {
+        Resolve(gPreload[i], kAlpha);
+    }
+    gPreload.clear();
 #if defined(__i386__)
     if (gTraceScene && gSceneCount == gTraceScene)
     {
@@ -1101,6 +1241,7 @@ GBH_EXPORT void GTA2_CC gbh_FreeTexture(STexture* pTexture)
     {
         return;
     }
+    gPreload.erase(std::remove(gPreload.begin(), gPreload.end(), pTexture), gPreload.end());
     TexData* pData = Data(pTexture);
     if (pData)
     {
@@ -1120,6 +1261,7 @@ GBH_EXPORT void GTA2_CC gbh_ResetLights()
 {
     gNumLights = 0;
     gLightsDirty = true;
+    gLightsVersion++;
 }
 
 GBH_EXPORT s32 GTA2_CC gbh_AddLight(SLight* pLight)
@@ -1131,6 +1273,7 @@ GBH_EXPORT s32 GTA2_CC gbh_AddLight(SLight* pLight)
     }
     const u32 idx = gNumLights++;
     gLightsDirty = true;
+    gLightsVersion++;
     LightInternal& l = gLights[idx];
     const f32 k = 1.0f / 255.0f;
     l.mFlags = pLight->field_0;
@@ -1197,11 +1340,13 @@ void port_SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 s
     }
 }
 
-// The game's tile and sprite vertex arrays, for ambient occlusion without LIGHTING's flag.
-void port_SetGameVerts(const void* pTileVerts, const void* pSpriteVerts)
+// The game's tile and sprite vertex arrays, for ambient occlusion without LIGHTING's flag, and its HUD quad, without
+// world positions.
+void port_SetGameVerts(const void* pTileVerts, const void* pSpriteVerts, const void* pScreenVerts)
 {
     gpGameVerts[0] = pTileVerts;
     gpGameVerts[1] = pSpriteVerts;
+    gpScreenVerts = pScreenVerts;
 }
 
 // The level's ambient light in colour, and the scale of the lights added after it.
@@ -1251,6 +1396,7 @@ void port_ClearSmokeLights()
         }
     }
     gLightsDirty = gLightsDirty || kept != gNumLights;
+    gLightsVersion += kept != gNumLights;
     gNumLights = kept;
 }
 
@@ -1480,6 +1626,13 @@ RTexture* gParticleTextures[kNumParticleTextures];
 u32 gParticleVersions[kNumParticleTextures];
 IRenderer* gParticleTexturesOwner;
 } // namespace
+
+// Converted at the next scene rather than on its first draw, as draws with alpha take it: the render options reach
+// the renderer only as the frame loop starts, and a change would convert it again.
+void port_PreloadTexture(STexture* pTexture)
+{
+    gPreload.push_back(pTexture);
+}
 
 // Quads of a particle texture uploaded from pRgba (RGBA8, top row first) the first time and again when its version
 // changes: per quad, four corners of

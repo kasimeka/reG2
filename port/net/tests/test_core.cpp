@@ -8,6 +8,7 @@
 #include "../core/snapshot.hpp"
 #include "../core/spawn_spots.hpp"
 #include "../../src/cd_scripts.hpp"
+#include "../../src/script_versions.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -770,51 +771,91 @@ void ForceCrc(std::vector<uint8_t>& file, uint32_t crc)
     memcpy(&file[file.size() - 4], &t, 4);
 }
 
-uint32_t WriteAndFix(const std::vector<uint8_t>& file, uint8_t* data)
-{
-    const char* path = "test_cd_scripts.scr";
-    FILE* f = fopen(path, "wb");
-    CHECK(f && fwrite(file.data(), 1, file.size(), f) == file.size());
-    fclose(f);
-    const uint32_t crc = CdScripts::Fix(path, data);
-    remove(path);
-    return crc;
-}
-
 void TestCdScripts()
 {
     struct Row
     {
-        uint32_t cd, freeware, generator;
+        uint32_t other, freeware, generator;
     };
     const Row rows[] = {{0x08EA64EB, 0x93AB6BC9, 0x2AD4}, {0xEEC14D32, 0xBDADCD12, 0x2AF0}, {0x5250B2E2, 0x221DB4C4, 0x2B0C},
-                        {0x1C8D0F49, 0xB69AC4CB, 0x2B28}, {0x5C8D77BB, 0x88F9DFB3, 0x2B44}};
-    std::vector<uint8_t> file(82656);
-    for (size_t i = 0; i < file.size(); i++)
-    {
-        file[i] = (uint8_t)Rand();
-    }
-    std::vector<uint8_t> data(65536, 0xAA);
-    const uint32_t plain = net::Crc32(file.data(), file.size());
-    CHECK(WriteAndFix(file, data.data()) == plain);
-    CHECK(data == std::vector<uint8_t>(65536, 0xAA));
-    CHECK(CdScripts::Fix("no such file", data.data()) == 0);
+                        {0x1C8D0F49, 0xB69AC4CB, 0x2B28}, {0x5C8D77BB, 0x88F9DFB3, 0x2B44}, {0x6B85C632, 0x1C977FF3, 0},
+                        {0x7DB64114, 0x4747ECE5, 0},          {0x25F9BBFB, 0xDD6B0379, 0},          {0x62B95E6A, 0xEFECA5D7, 0}};
+    const std::vector<uint8_t> data(65536, 0xAA);
+    std::vector<uint8_t> fixed = data;
+    CHECK(CdScripts::FreewareCrc(0x12345678) == 0x12345678);
+    CdScripts::Fix(0x12345678, fixed.data());
+    CHECK(fixed == data);
     for (const Row& r : rows)
     {
-        ForceCrc(file, r.cd);
-        CHECK(net::Crc32(file.data(), file.size()) == r.cd);
-        std::vector<uint8_t> fixed = data;
-        CHECK(WriteAndFix(file, NULL) == r.freeware);
-        CHECK(WriteAndFix(file, fixed.data()) == r.freeware);
-        const uint8_t* g = &fixed[r.generator];
-        CHECK(g[2] == 32 && g[0x1A] == 237 && g[0x20] == 0 && g[0x48 + 0x1A] == 235 && g[0x48 + 0x20] == 1);
+        CHECK(CdScripts::FreewareCrc(r.other) == r.freeware);
+        fixed = data;
+        CdScripts::Fix(r.other, fixed.data());
         size_t changed = 0;
         for (size_t i = 0; i < fixed.size(); i++)
         {
             changed += fixed[i] != data[i];
         }
+        if (!r.generator)
+        {
+            CHECK(changed == 0);
+            continue;
+        }
+        const uint8_t* g = &fixed[r.generator];
+        CHECK(g[2] == 32 && g[0x1A] == 237 && g[0x20] == 0 && g[0x48 + 0x1A] == 235 && g[0x48 + 0x20] == 1);
         CHECK(changed == 5);
     }
+}
+
+void TestScriptVersions()
+{
+    // old: words 0..99; new: two literal words, then old words 10..19 plus 64
+    std::vector<uint8_t> old;
+    for (uint16_t w = 0; w < 100; w++)
+    {
+        old.push_back((uint8_t)w);
+        old.push_back(0);
+    }
+    std::vector<uint8_t> expected = {7, 0, 8, 0};
+    for (uint16_t w = 10; w < 20; w++)
+    {
+        expected.push_back((uint8_t)(w + 64));
+        expected.push_back(0);
+    }
+    const uint16_t words[] = {7, 8};
+    ScriptVersions::Op ops[] = {{2, 10, 10, 64}};
+    ScriptVersions::Entry entry = {net::Crc32(old.data(), old.size()), (uint32_t)old.size(),
+                                       net::Crc32(expected.data(), expected.size()), (uint32_t)expected.size(), ops, 1, words};
+    std::vector<uint8_t> out;
+    CHECK(ScriptVersions::Convert(entry, old, &out) && out == expected);
+    entry.mNewCrc ^= 1;
+    CHECK(!ScriptVersions::Convert(entry, old, &out));
+    entry.mNewCrc ^= 1;
+    ops[0].mFrom = 95;
+    CHECK(!ScriptVersions::Convert(entry, old, &out));
+
+    // A file with a known 9.6 script's size and CRC but other bytes reads unchanged: its conversion fails the CRC check
+    const ScriptVersions::Entry& known = ScriptVersions::kEntries[0];
+    std::vector<uint8_t> file(known.mOldSize);
+    for (size_t i = 0; i < file.size(); i++)
+    {
+        file[i] = (uint8_t)Rand();
+    }
+    ForceCrc(file, known.mOldCrc);
+    const char* path = "test_script_versions.scr";
+    FILE* f = fopen(path, "wb");
+    CHECK(f && fwrite(file.data(), 1, file.size(), f) == file.size());
+    fclose(f);
+    CHECK(ScriptVersions::Read(path, &out) && out == file);
+    ScriptVersions::File reader;
+    uint8_t head[4];
+    std::vector<uint8_t> rest(file.size());
+    size_t read = 0;
+    CHECK(reader.Open(path) && reader.Read(head, 4) && memcmp(head, file.data(), 4) == 0);
+    CHECK(!reader.ReadRemainder(rest.data(), file.size() - 5, &read));
+    CHECK(reader.ReadRemainder(rest.data(), rest.size(), &read) && read == file.size() - 4);
+    CHECK(!reader.Read(head, 1) && reader.Crc() == known.mOldCrc);
+    remove(path);
+    CHECK(!ScriptVersions::Read("no such file", &out) && !reader.Open("no such file"));
 }
 
 int main()
@@ -838,6 +879,7 @@ int main()
     TestSpawnSpots();
     TestCarOrder();
     TestCdScripts();
+    TestScriptVersions();
     printf("messages ok\n");
     printf("net core tests passed\n");
     return 0;

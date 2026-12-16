@@ -1,0 +1,30 @@
+--- a/common/net/engine/ped_state.cpp
++++ b/common/net/engine/ped_state.cpp
+@@ -42,12 +42,12 @@
+ #undef PM
+ const size_t kValueCount = sizeof(kValues) / sizeof(kValues[0]);
+ 
+-const int kObjective = net::engine::MemberIndex(kValues, kValueCount, offsetof(Ped, mObjective));
+-const int kInternalObjective = net::engine::MemberIndex(kValues, kValueCount, offsetof(Ped, mInternalObjective));
+-const int kPassenger = net::engine::MemberIndex(kValues, kValueCount, offsetof(Ped, mEnterCarAsPassenger));
+-const int kDoor = net::engine::MemberIndex(kValues, kValueCount, offsetof(Ped, mTargetCarDoor));
+-const int kType = net::engine::MemberIndex(kValues, kValueCount, offsetof(Ped, mPedType));
+-const int kOccupation = net::engine::MemberIndex(kValues, kValueCount, offsetof(Ped, mOccupation));
++const int kObjective = net::engine::MemberIndex(kValues, kValueCount, "mObjective");
++const int kInternalObjective = net::engine::MemberIndex(kValues, kValueCount, "mInternalObjective");
++const int kPassenger = net::engine::MemberIndex(kValues, kValueCount, "mEnterCarAsPassenger");
++const int kDoor = net::engine::MemberIndex(kValues, kValueCount, "mTargetCarDoor");
++const int kType = net::engine::MemberIndex(kValues, kValueCount, "mPedType");
++const int kOccupation = net::engine::MemberIndex(kValues, kValueCount, "mOccupation");
+ 
+ // The flags that are the ped's own behaviour; the others say where it is in this game's structures (active, scheduled for
+ // removal, in the pathfinder's list, on fire with a flame object of this game's: sent, and applied as the game sets it)
+@@ -106,7 +106,7 @@
+                               CM(mRepulsionTimer, 1, false), CM(mRepulsionRotation, 2, true)};
+ #undef CM
+ const size_t kCharCount = sizeof(kCharValues) / sizeof(kCharValues[0]);
+-const int kCharAnim = net::engine::MemberIndex(kCharValues, kCharCount, offsetof(Char, mAnimationState));
++const int kCharAnim = net::engine::MemberIndex(kCharValues, kCharCount, "mAnimationState");
+ const int kGroup = kChar + (int)kCharCount; // its group: leader (net id), its index (99: the leader), type, counts
+ const int kWeapons = kGroup + 5; // its weapon and its second one: weapon_type + 1, 0 none
+ const int kEnd = kWeapons + 2; // then its phase (PhaseField)

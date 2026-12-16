@@ -117,6 +117,12 @@ So the port makes the CD's scripts the freeware's, in single player too: `Script
 generators of a script file whose CRC-32 is a CD one, and `DataFileCrc` (`engine/rounds.cpp`) counts it as the
 freeware's (`port/src/cd_scripts.cpp`, one table of the five files).
 
+The V10.3 patch (2000) changes `Industrial-2P` to `6P.scr` (its `3P` could not be extracted; Vike's 11.44 installer
+ships its `6P`): besides junk, the hospital's two ambulances are parked at z 2.0 instead of 3.0, where
+`SCRCMD_PARKED_CAR_DECSET` already puts the freeware's. So those CRC-32s count as the freeware's too, with no byte to
+fix. The single player scripts' V10.3 conversion (`port/docs/script_versions.md`) happens first: `DataFileCrc` compares
+the scripts as they are played.
+
 ## Hosting a game
 
 Hosting is running a server; the host plays as a client of it like everyone else. Both ends need the same reG2 build

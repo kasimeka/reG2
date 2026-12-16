@@ -1,0 +1,9 @@
+--- a/common/net/transport/enet_transport.cpp
++++ b/common/net/transport/enet_transport.cpp
+@@ -238,5 +238,5 @@
+         return NULL;
+     }
+     t->Connecting(peer);
+-    return t;
++    return CreateThreaded(t);
+ }

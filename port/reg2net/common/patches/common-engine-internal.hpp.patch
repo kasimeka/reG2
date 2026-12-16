@@ -1,0 +1,34 @@
+--- a/common/net/engine/internal.hpp
++++ b/common/net/engine/internal.hpp
+@@ -5,6 +5,7 @@
+ #include <stddef.h>
+ #include <unordered_map>
+ #include "reg2client/game.hpp"
++#include "reg2client/host.hpp"
+ using namespace reg2client;
+ 
+ 
+@@ -280,7 +281,7 @@
+     float mReach;
+ };
+ // A pool's free entries from its free list's head, up to 64
+-template <class T> int FreeSlots(T* head)
++template <class T> int FreeSlots(T head) // reg2client: a handle
+ {
+     int n = 0;
+     for (; head && n < 64; head = head->mpNext)
+@@ -496,12 +497,12 @@
+ }
+ inline Network_PlayerInputsView CurrentNetInputs() // winmain.cpp: the inputs of the tick, every player's
+ {
+-    static Network_PlayerInputsView s = PortStatic<Network_PlayerInputs>(0x6F57D8);
++    static Network_PlayerInputsView s(&PortStatic<unsigned char>(0x6F57D8));
+     return s;
+ }
+ inline Network_PlayerInputsView PrevNetInputs() // winmain.cpp: the inputs the last tick ran with
+ {
+-    static Network_PlayerInputsView s = PortStatic<Network_PlayerInputs>(0x6F5B28);
++    static Network_PlayerInputsView s(&PortStatic<unsigned char>(0x6F5B28));
+     return s;
+ }
+ inline s16& ZoneTurn() // map_0x370.cpp: the restart zones' turn, so a client respawns where the server does

@@ -1,0 +1,26 @@
+--- a/common/net/engine/engine.hpp
++++ b/common/net/engine/engine.hpp
+@@ -227,6 +227,15 @@
+ void SetNetPanel(const std::vector<std::string>& lines);
+ // One line drawn large in the middle of the frame (the game's message font) until changed; empty: none
+ void SetNetBanner(const std::string& text);
++// reg2client: what DrawOverlay would draw now, for a host that lays it out itself; the chat lines still showing, the
++// oldest first, and the announcement only while it shows
++struct OverlayText
++{
++    std::vector<std::string> corner, panel, chat;
++    std::string centre, banner, announcement;
++    int warning;
++};
++void ReadOverlay(OverlayText& out);
+ // The next map, a game of <players> with this machine's as <localPlayer>: this one ends after the netcode's <endTick>
+ // (<tick> now) and that one starts at once, without the frontend (winmain.cpp, gPortNextNetworkGame); KeepMapChange
+ // every frame until then. GameGeneration counts the games, for the session to start over when it changes
+@@ -374,6 +383,7 @@
+ // The local player's rank and score at the HUD's top left, in place of the original's list of the others and its own
+ // counter (gPortDrawNetStandings, scoreboard.cpp), from the scoreboard's rows by score; <gameType> as the welcome's
+ void SetStandings(const std::vector<PlayerRow>& rows, int gameType);
++const std::vector<PlayerRow>& Standings(); // reg2client: the rows as set, for a host's own scoreboard
+ bool DrawStandings(); // false: the local player isn't in the rows, and the original's list and counter show
+ 
+ // The checks, logs and test cheats are engine/dev/dev.hpp's.

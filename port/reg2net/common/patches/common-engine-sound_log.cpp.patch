@@ -1,0 +1,98 @@
+--- a/common/net/engine/sound_log.cpp
++++ b/common/net/engine/sound_log.cpp
+@@ -12,10 +12,28 @@
+ #include <vector>
+ #include "reg2client/game.hpp"
+ #include "reg2client/hooks.hpp"
++#include <cassert>
++#include <string.h>
+ using namespace reg2client;
+ 
+ namespace
+ {
++// reg2client: a copy of a host sound_0x68 (reG2's by value), at the host's size, read through its view
++struct SampleCopy
++{
++    alignas(16) unsigned char mBytes[256] = {};
++    SampleCopy() = default;
++    SampleCopy(sound_0x68View v)
++    {
++        assert(sound_0x68View::Size() <= sizeof(mBytes));
++        memcpy(mBytes, v.self, sound_0x68View::Size());
++    }
++    operator sound_0x68View() const
++    {
++        return sound_0x68View(const_cast<unsigned char*>(mBytes));
++    }
++};
++
+ struct SoundEvent
+ {
+     const void* mOwner; // what the audio entity follows (its SoundObject's mpAny), or the vocals
+@@ -27,7 +45,7 @@
+                 // car's on a ped, 0 the others
+     s32 mX, mY; // in blocks: the collision queue's events share one owner
+     uint32_t mTick;
+-    sound_0x68 mSample;
++    SampleCopy mSample;
+ };
+ std::vector<SoundEvent> sHeard; // asked for by the live frames, or added as owed
+ std::vector<SoundEvent> sWould; // asked for by resimulated ticks, the newest resimulation's of each tick
+@@ -113,7 +131,7 @@
+     }
+     if (s.mVocals.mPendingVoice)
+     {
+-        out.push_back({&s.mVocals, 0, 0, (u32)s.mVocals.mPendingVoice, 0, 0, tick, sound_0x68()});
++        out.push_back({&s.mVocals, 0, 0, (u32)s.mVocals.mPendingVoice, 0, 0, tick, SampleCopy()});
+     }
+ }
+ 
+@@ -154,7 +172,7 @@
+         for (u8 i = 0; i < s.mSampleRequestQueuesStatus[q]; i++)
+         {
+             sound_0x68View r = s.masSamples[q][s.mabSampleQueueIndexTable[q][i]];
+-            if (r.mSampIdx == h.mSample.mSampIdx && abs(r.mObj.mX.ToInt() - h.mX) <= 1 && abs(r.mObj.mY.ToInt() - h.mY) <= 1)
++            if (r.mSampIdx == sound_0x68View(h.mSample).mSampIdx && abs(r.mObj.mX.ToInt() - h.mX) <= 1 && abs(r.mObj.mY.ToInt() - h.mY) <= 1)
+             {
+                 r.mReleasingVolumeDivider = 0;
+             }
+@@ -214,7 +232,7 @@
+             {
+                 CutSmallerBangs(w);
+             }
+-            memcpy(&gSound_obj->msQueueSample, &w.mSample, sound_0x68View::Size());
++            memcpy(gSound_obj->msQueueSample.self, w.mSample.mBytes, sound_0x68View::Size());
+             gSound_obj->msQueueSample.mEntityIndex = ent;
+             gSound_obj->AddSampleToRequestedQueue();
+         }
+@@ -265,7 +283,7 @@
+         // The vocal line is taken while the entities ask for theirs
+         if (gSound_obj->mVocals.mPendingVoice)
+         {
+-            sHeard.push_back({&gSound_obj->mVocals, 0, 0, (u32)gSound_obj->mVocals.mPendingVoice, 0, 0, tick, sound_0x68()});
++            sHeard.push_back({&gSound_obj->mVocals, 0, 0, (u32)gSound_obj->mVocals.mPendingVoice, 0, 0, tick, SampleCopy()});
+         }
+         return;
+     }
+@@ -317,9 +335,9 @@
+     s.mIsPaused = gGame_0x40 && (gGame_0x40->mGameState == GameState::Paused_2 || (gPortWorldStill && gPortWorldStill()));
+     gPortSoundStats.resimPaused += s.mIsPaused;
+     // The channels and queues mirror the mixer (RestoreGame keeps them over a restore): as they were
+-    const size_t from = offsetof(sound_obj, msQueueSample), to = offsetof(sound_obj, mUnused1440);
+-    static unsigned char sChannels[offsetof(sound_obj, mUnused1440) - offsetof(sound_obj, msQueueSample)];
+-    memcpy(sChannels, (unsigned char*)&s + from, to - from);
++    const size_t from = Layouts().sound_obj.msQueueSample, to = Layouts().sound_obj.mUnused1440; // reg2client: the host's
++    static std::vector<unsigned char> sChannels(to - from);
++    memcpy(sChannels.data(), (unsigned char*)&s + from, to - from);
+     if (!applied && !s.mIsPaused)
+     {
+         s.GenerateIntegerRandomNumberTable();
+@@ -353,7 +371,7 @@
+     {
+         s.IncrementAudioEntitiesAge();
+     }
+-    memcpy((unsigned char*)&s + from, sChannels, to - from);
++    memcpy((unsigned char*)&s + from, sChannels.data(), to - from);
+ }
+ 
+ void net::engine::SoundLogNewGame()

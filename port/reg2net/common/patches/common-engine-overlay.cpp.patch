@@ -1,0 +1,53 @@
+--- a/common/net/engine/overlay.cpp
++++ b/common/net/engine/overlay.cpp
+@@ -98,6 +98,50 @@
+ void net::engine::SetNetWarning(int level)
+ {
+     gWarning = level;
++}
++
++namespace
++{
++// reg2client: back from the widened text, which was widened from ASCII
++std::string Narrow(const wchar_t* text)
++{
++    std::string out;
++    for (; *text; text++)
++    {
++        out += (char)(*text & 0xFF);
++    }
++    return out;
++}
++} // namespace
++
++void net::engine::ReadOverlay(OverlayText& out)
++{
++    out.corner.clear();
++    const std::string corner = Narrow(gStatusCorner);
++    for (size_t start = 0; start < corner.size();)
++    {
++        const size_t end = std::min(corner.find('\n', start), corner.size());
++        out.corner.push_back(corner.substr(start, end - start));
++        start = end + 1;
++    }
++    out.panel.clear();
++    for (const std::vector<wchar_t>& line : gPanel)
++    {
++        out.panel.push_back(Narrow(line.data()));
++    }
++    out.chat.clear();
++    const long long nowMs = NowMs();
++    for (const ChatLine& line : gChatLines)
++    {
++        if (line.untilMs > nowMs)
++        {
++            out.chat.push_back(Narrow(line.text.data()));
++        }
++    }
++    out.centre = Narrow(gStatusCentre);
++    out.banner = Narrow(gBanner);
++    out.announcement = gAnnouncement[0] && nowMs < gAnnouncementUntilMs && !MenuOpen() ? Narrow(gAnnouncement) : std::string();
++    out.warning = gWarning;
+ }
+ 
+ namespace

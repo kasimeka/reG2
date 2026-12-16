@@ -1,0 +1,151 @@
+--- a/common/net/engine/netplay.cpp
++++ b/common/net/engine/netplay.cpp
+@@ -10,9 +10,9 @@
+ #include <string.h>
+ #include "reg2client/game.hpp"
+ #include "reg2client/hooks.hpp"
++#include "reg2client/netplay.hpp"
+ using namespace reg2client;
+ 
+-DEFINE_GLOBAL(NetPlay, gNetPlay, 0x7071E8);
+ 
+ namespace
+ {
+@@ -236,93 +236,83 @@
+     gHookUser = user;
+ }
+ 
+-NetPlayView::NetPlay()
++void reg2client::GameNetPlay::Construct(NetPlayPtr self)
+ {
+-    mbModem = 0;
+-    mModemNum = 0;
+-    mbIsHost = 0;
+-    mPlayerIdx = 0;
+-    mReceiveDisabled = 1;
+-    mTimeDiff = 0;
+-    mCount = 0;
+-    memset(&mN2, 0, sizeof(mN2));
+-}
+-
+-NetPlay::~NetPlay()
+-{
++    self->mbModem = 0;
++    self->mModemNum = 0;
++    self->mbIsHost = 0;
++    self->mPlayerIdx = 0;
++    self->mReceiveDisabled = 1;
++    self->mTimeDiff = 0;
++    self->mCount = 0;
++    memset(self->mN2.self, 0, Network_Game_SessionView::Size());
+ }
+ 
+-s32 NetPlayView::SetProtoAndConnection(GUID*, Network_Buffer*)
++s32 reg2client::GameNetPlay::SetProtoAndConnection(void*, void*)
+ {
+     return Active();
+ }
+-s32 NetPlayView::InitializeConnection()
++s32 reg2client::GameNetPlay::InitializeConnection()
+ {
+     return Active();
+ }
+-void NetPlayView::Disconnect()
++void reg2client::GameNetPlay::Disconnect()
+ {
+ }
+-s32 NetPlayView::DeletePlayerFromGroup(u32)
++s32 reg2client::GameNetPlay::DeletePlayerFromGroup(u32)
+ {
+     return 0;
+ }
+-void NetPlayView::GetPlayerName(wchar_t* Destination, u32)
++void reg2client::GameNetPlay::GetPlayerName(wchar_t* Destination, u32)
+ {
+     Destination[0] = 0;
+ }
+-void NetPlayView::SetExitGameCallBack(s32, GamePtr)
++void reg2client::GameNetPlay::SetExitGameCallBack(s32, GamePtr)
+ {
+ }
+-s32 NetPlayView::CountActivePlayers()
++s32 reg2client::GameNetPlay::CountActivePlayers()
+ {
+     return Active() ? gNetGame.players : 0;
+ }
+-bool NetPlayView::WaitForPlayersSync()
++bool reg2client::GameNetPlay::WaitForPlayersSync()
+ {
+     return Active();
+ }
+-s32 NetPlayView::SendToPlayer(Network_Buffer*, s32, char_type)
++s32 reg2client::GameNetPlay::SendToPlayer(void*, s32, char_type)
+ {
+     return 0;
+ }
+-bool NetPlayView::ReceiveGameMessage(Network_Buffer*, s32*, u32*)
++bool reg2client::GameNetPlay::ReceiveGameMessage(void*, s32*, u32*)
+ {
+     return 0;
+ }
+ // The game sends this machine's input for the next tick: the netcode's frame hook
+-void NetPlayView::SendToAll(Network_Buffer*)
++void reg2client::GameNetPlay::SendToAll(void*)
+ {
+     if (gHook)
+     {
+         gHook(gHookUser);
+     }
+ }
+-s32 NetPlayView::SendPlayerIsQuitting()
++s32 reg2client::GameNetPlay::SendPlayerIsQuitting()
+ {
+     return 0;
+ }
+-s32 NetPlayView::SendGiveUp(s32)
++s32 reg2client::GameNetPlay::SendGiveUp(s32)
+ {
+     return 0;
+ }
+ 
+-NetUi::NetUi()
+-{
+-}
+-NetUi::~NetUi()
+-{
+-}
+ // The lobby: "cancelled" (0) without a network game, so Start_NetworkGame starts none
+-s32 NetUi::ShowNetworkUiBlocking(HINSTANCE)
++s32 reg2client::GameNetUi::ShowNetworkUiBlocking(void*)
+ {
+     return Active();
+ }
+-s32 __stdcall NetUi::cb_FillSessionList(NetUi*, Network_NameList*)
++s32 reg2client::GameNetUi::cb_FillSessionList(void*, void*)
+ {
+     return 0;
+ }
+-void NetUi::CopyGameSettings(NetworkGameSettingsPtr pSettings)
++void reg2client::GameNetUi::CopyGameSettings(NetworkGameSettingsPtr pSettings)
+ {
+     if (Active())
+     {
+@@ -333,15 +323,15 @@
+         pSettings->mGameTimeLimit = 0; // (0: no timer)
+     }
+ }
+-char_type* NetUi::GetMapName()
++char_type* reg2client::GameNetUi::GetMapName()
+ {
+     return (char_type*)gNetGame.gmp.c_str();
+ }
+-char_type* NetUi::GetMapStyName()
++char_type* reg2client::GameNetUi::GetMapStyName()
+ {
+     return (char_type*)gNetGame.sty.c_str();
+ }
+-char_type* NetUi::GetMapScrName()
++char_type* reg2client::GameNetUi::GetMapScrName()
+ {
+     return (char_type*)gNetGame.scr.c_str();
+ }

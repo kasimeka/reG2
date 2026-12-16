@@ -1,0 +1,56 @@
+--- a/common/net/engine/dev/checks.cpp
++++ b/common/net/engine/dev/checks.cpp
+@@ -173,7 +173,7 @@
+         netIds[q.second] = q.first;
+     }
+     std::unordered_map<const void*, LinkWas> now;
+-    GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(gSpriteGrid_1); // mRows, private, first
++    GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(gSpriteGrid_1.Get().Object()); // mRows, private, first
+     for (int y = 0; rows && y < 256; y++)
+     {
+         for (GridCellPtr c = rows[y]; c; c = c->mpNext)
+@@ -458,18 +458,18 @@
+     auto cellOk = [&](GridCellPtr c)
+     {
+         const size_t off = (size_t)((const char*)c - (const char*)cells);
+-        return (const char*)c >= (const char*)cells && off < sizeof(gGridCell_Pool->mPool) && off % GridCellView::Size() == 0;
++        return (const char*)c >= (const char*)cells && off < gGridCell_Pool->mPool.Size() && off % GridCellView::Size() == 0;
+     };
+     auto linkOk = [&](GridSpriteLinkPtr l)
+     {
+         const size_t off = (size_t)((const char*)l - (const char*)links);
+-        return (const char*)l >= (const char*)links && off < sizeof(gGridSpriteLink_Pool->mPool) && off % GridSpriteLinkView::Size() == 0;
++        return (const char*)l >= (const char*)links && off < gGridSpriteLink_Pool->mPool.Size() && off % GridSpriteLinkView::Size() == 0;
+     };
+     SpriteGridPtr grids[] = {gSpriteGrid_1, gSpriteGrid_2, gSpriteGrid_3};
+     for (int gi = 0; gi < 3; gi++)
+     {
+         // Its rows, the grid's only member (private, at offset 0)
+-        GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(grids[gi]);
++        GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(grids[gi].Object());
+         for (int y = 0; rows && y < 256; y++)
+         {
+             int n = 0, lastX = -1;
+@@ -512,7 +512,7 @@
+     SpriteGridPtr grids[] = {gSpriteGrid_1, gSpriteGrid_2, gSpriteGrid_3};
+     for (SpriteGridPtr g : grids)
+     {
+-        GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(g);
++        GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(g.Object());
+         for (int y = 0; rows && y < 256; y++)
+         {
+             for (GridCellPtr c = rows[y]; c; c = c->mpNext)
+@@ -558,11 +558,11 @@
+     }
+     gStaleChecks++;
+     SpritePtr pool = gSpritePool->mPool.mPool;
+-    const size_t kSprites = sizeof(gSpritePool->mPool.mPool) / sizeof(gSpritePool->mPool.mPool[0]);
++    const size_t kSprites = GTA2_COUNTOF(gSpritePool->mPool.mPool);
+     SpriteGridPtr grids[] = {gSpriteGrid_1, gSpriteGrid_2, gSpriteGrid_3};
+     for (int gi = 0; gi < 3; gi++)
+     {
+-        GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(grids[gi]);
++        GridCellPtr const* rows = reinterpret_cast<GridCellPtr const*>(grids[gi].Object());
+         for (int y = 0; rows && y < 256; y++)
+         {
+             for (GridCellPtr c = rows[y]; c; c = c->mpNext)

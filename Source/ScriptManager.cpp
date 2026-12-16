@@ -24,6 +24,7 @@
 // Port: the saves, written whole and checked, and none while a replay plays.
 #include "../port/src/saves.hpp"
 #include "../port/src/cd_scripts.hpp"
+#include "../port/src/script_versions.hpp"
 #endif
 
 DEFINE_GLOBAL(ScriptManager*, gScriptManager, 0x6F8060);
@@ -610,6 +611,23 @@ void ScriptManager::Load(const char_type* pScrName)
     {
         strcpy(mFullScrFileName, pScrName);
         Error_SetName(mFullScrFileName);
+#if defined(GTA2_PORT)
+        // Port: a 9.6 single player script is read as the official V10.3 patch's, which fixes jobs
+        // (port/docs/script_versions.md); a CD multiplayer one plays as the freeware's, to join a freeware server
+        ScriptVersions::File file;
+        u16 tableSize;
+        size_t stringsSize;
+        if (!file.Open(mFullScrFileName))
+        {
+            FatalError(Gta2Error::FileOpenError, __FILE__, __LINE__);
+        }
+        if (!file.Read(mBasePointers, sizeof(mBasePointers)) || !file.Read(mScriptData, sizeof(mScriptData)) ||
+            !file.Read(&tableSize, sizeof(tableSize)) || !file.ReadRemainder(mStrings, 5118, &stringsSize))
+        {
+            FatalError(Gta2Error::FileReadFailure, __FILE__, __LINE__);
+        }
+        CdScripts::Fix(file.Crc(), mScriptData);
+#else
         File::Global_Open(mFullScrFileName);
         u32 len = sizeof(mBasePointers);
         File::Global_Read(mBasePointers, len);
@@ -621,9 +639,6 @@ void ScriptManager::Load(const char_type* pScrName)
         len = 5118;
         File::Global_ReadRemainder(mStrings, &len);
         File::Global_Close();
-#if defined(GTA2_PORT)
-        // Port: the 1999 CD's Residential scripts play as the freeware's, so a CD player can join a freeware server
-        CdScripts::Fix(mFullScrFileName, mScriptData);
 #endif
         LoadStringTbl(tableSize);
         GetScrFileName();
@@ -686,6 +701,25 @@ void ScriptManager::LoadSubScripts()
             {
                 sprintf(gTmpBuffer, "data\\%s\\", mScrFileName);
                 strncat(gTmpBuffer, pEntry->get_name(), pEntry->mLength);
+#if defined(GTA2_PORT)
+                // Port: a 9.6 job is read as the official V10.3 patch's, like the main script (port/docs/script_versions.md)
+                ScriptVersions::File file;
+                if (!file.Open(gTmpBuffer))
+                {
+                    FatalError(Gta2Error::FileOpenError, __FILE__, __LINE__);
+                }
+                u16 startCmd;
+                size_t read;
+                if (!file.Read(&value, 2) || !file.Read(&startCmd, 2) || !file.Read(&data_len, 4) ||
+                    !file.Read(&mMissionBasePointers[3072 * mission_idx], 3072) ||
+                    !file.ReadRemainder(&mMissionScriptData[20000 * mission_idx], data_len, &read))
+                {
+                    FatalError(Gta2Error::FileReadFailure, __FILE__, __LINE__);
+                }
+                mMissionBasePtrIdx[mission_idx] = value;
+                mMissionStartCmd[mission_idx] = startCmd;
+                mMissionScriptDataLen[mission_idx] = data_len;
+#else
                 File::Global_Open(gTmpBuffer);
 
                 File::Global_Read(&value, 2);
@@ -699,6 +733,7 @@ void ScriptManager::LoadSubScripts()
                 File::Global_ReadRemainder(&mMissionScriptData[20000 * mission_idx], &mMissionScriptDataLen[mission_idx]);
 
                 File::Global_Close();
+#endif
 
                 pEntry->mZoneIdx = mission_idx;
                 mission_idx++;

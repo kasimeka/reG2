@@ -1,0 +1,77 @@
+--- a/common/net/engine/members.hpp
++++ b/common/net/engine/members.hpp
+@@ -3,6 +3,7 @@
+ // state and char (ped_state.cpp) are such tables.
+ #pragma once
+ #include "../core/snapshot.hpp"
++#include "reg2client/game.hpp"
+ #include <stddef.h>
+ #include <stdint.h>
+ #include <string.h>
+@@ -15,15 +16,16 @@
+ struct Member
+ {
+     const char* name;
+-    size_t offset;
++    void* (*at)(void* object); // reg2client: the member in a host object, through its class's view (the host's layout)
+     uint8_t size; // bytes: 1, 2 or 4
+     bool isSigned;
+ };
+-#define NET_MEMBER(type, member, size, isSigned) {#member, offsetof(type, member), size, isSigned}
++#define NET_MEMBER(type, member, size, isSigned)                                                                       \
++    {#member, [](void* o) -> void* { return &reg2client::type##View(o).member; }, size, isSigned}
+ 
+ inline int32_t GetMember(const void* object, const Member& d)
+ {
+-    const unsigned char* a = (const unsigned char*)object + d.offset;
++    const unsigned char* a = (const unsigned char*)d.at(const_cast<void*>(object));
+     if (d.size == 1)
+     {
+         return d.isSigned ? (int32_t) * (const int8_t*)a : (int32_t) * (const uint8_t*)a;
+@@ -43,7 +45,7 @@
+ 
+ inline void SetMember(void* object, const Member& d, int32_t v)
+ {
+-    unsigned char* a = (unsigned char*)object + d.offset;
++    unsigned char* a = (unsigned char*)d.at(object);
+     if (d.size == 1)
+     {
+         *a = (unsigned char)v;
+@@ -85,12 +87,34 @@
+     }
+ }
+ 
+-// A member's place in its table (-1: not in it), for the code that reads one of them
+-inline int MemberIndex(const Member* table, size_t count, size_t offset)
++// reg2client: the same for a host object by its handle
++template <class View>
++inline void CaptureMembers(reg2client::Handle<View> object, const Member* table, size_t count, EntityState& e, int first)
+ {
++    CaptureMembers(object.Object(), table, count, e, first);
++}
++template <class View>
++inline void ApplyMembers(reg2client::Handle<View> object, const Member* table, size_t count, const EntityState& e, int first)
++{
++    ApplyMembers(object.Object(), table, count, e, first);
++}
++template <class View>
++inline int32_t GetMember(reg2client::Handle<View> object, const Member& d)
++{
++    return GetMember(object.Object(), d);
++}
++template <class View>
++inline void SetMember(reg2client::Handle<View> object, const Member& d, int32_t v)
++{
++    SetMember(object.Object(), d, v);
++}
++
++// A member's place in its table (-1: not in it), for the code that reads one of them (reg2client: by its name)
++inline int MemberIndex(const Member* table, size_t count, const char* name)
++{
+     for (size_t i = 0; i < count; i++)
+     {
+-        if (table[i].offset == offset)
++        if (strcmp(table[i].name, name) == 0)
+         {
+             return (int)i;
+         }

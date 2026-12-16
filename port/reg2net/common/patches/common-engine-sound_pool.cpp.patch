@@ -1,0 +1,48 @@
+--- a/common/net/engine/sound_pool.cpp
++++ b/common/net/engine/sound_pool.cpp
+@@ -5,15 +5,18 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include "reg2client/game.hpp"
++#include "reg2client/sound_pool.hpp"
++#include <cassert>
+ using namespace reg2client;
+ 
+ namespace
+ {
+ const int kEntries = 1024; // sound_obj has 1020 audio entities, each with at most one
++const size_t kEntryBytes = 64; // reg2client: room for the host's SoundPosEntry (reG2's is 24 bytes)
+ 
+ struct Pool
+ {
+-    alignas(SoundPosEntry) unsigned char mEntries[kEntries][SoundPosEntryView::Size()];
++    alignas(16) unsigned char mEntries[kEntries][kEntryBytes];
+     int mNext[kEntries]; // free list
+     int mHead;
+     int mReady; // 0 until the free list is built (the pool is zero-initialised)
+@@ -30,8 +33,9 @@
+ }
+ } // namespace
+ 
+-void* SoundPosEntryView::operator new(size_t size)
++void* reg2client::SoundPosNew(size_t size)
+ {
++    assert(SoundPosEntryView::Size() <= kEntryBytes);
+     if (!gPool.mReady)
+     {
+         Build();
+@@ -46,12 +50,12 @@
+     return gPool.mEntries[i];
+ }
+ 
+-void SoundPosEntryView::operator delete(void* p)
++void reg2client::SoundPosDelete(void* p)
+ {
+     unsigned char* c = (unsigned char*)p;
+     if (c >= gPool.mEntries[0] && c < gPool.mEntries[kEntries])
+     {
+-        const int i = (int)((c - gPool.mEntries[0]) / SoundPosEntryView::Size());
++        const int i = (int)((c - gPool.mEntries[0]) / kEntryBytes);
+         gPool.mNext[i] = gPool.mHead;
+         gPool.mHead = i;
+     }

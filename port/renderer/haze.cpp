@@ -117,27 +117,31 @@ const char* kHeatVS =
     "layout(location = 0) in vec2 aPos;\n"
     "layout(location = 1) in vec4 aCol;\n"
     "layout(location = 2) in vec2 aUV;\n"
+    "layout(location = 3) in float aLayer;\n"
     "uniform vec2 uScale;\n"
     "out vec2 vUV;\n"
     "out float vLevel;\n"
+    "flat out float vLayer;\n"
     "void main()\n"
     "{\n"
     "    vec2 p = (aPos + 0.5) * uScale;\n"
     "    gl_Position = vec4(p - 1.0, 0.0, 1.0);\n"
     "    vUV = aUV;\n"
     "    vLevel = aCol.a;\n"
+    "    vLayer = aLayer;\n"
     "}\n";
 
 // Hot triangles into the heat mask: their texture's opaque, fiery texels (red well above blue: flames, not smoke
 // or the black of added sprites), the hottest kept where they overlap.
 const char* kHeatFS =
-    "uniform sampler2D uTex;\n"
+    "uniform sampler2DArray uTex;\n"
     "in vec2 vUV;\n"
     "in float vLevel;\n"
+    "flat in float vLayer;\n"
     "out vec4 oColor;\n"
     "void main()\n"
     "{\n"
-    "    vec4 t = texture(uTex, vUV);\n"
+    "    vec4 t = texture(uTex, vec3(vUV, vLayer));\n"
     "    oColor = vec4(t.a * smoothstep(0.2, 0.6, t.r - 0.6 * t.b) * vLevel);\n"
     "}\n";
 
@@ -156,15 +160,15 @@ void GLRenderer::AddHeat(const RVertex* pVerts, s32 count, RTexture* pTex, f32 l
     const s32 first = (s32)mHeatVerts.size();
     for (s32 i = 0; i < count; i++)
     {
-        const HeatVertex v = {pVerts[i].x, pVerts[i].y, pVerts[i].u, pVerts[i].v, heat};
+        const HeatVertex v = {pVerts[i].x, pVerts[i].y, pVerts[i].u, pVerts[i].v, heat, (f32)pTex->DrawLayer()};
         mHeatVerts.push_back(v);
     }
-    if (!mHeatDraws.empty() && mHeatDraws.back().mpTex == pTex)
+    if (!mHeatDraws.empty() && mHeatDraws.back().mTex == pTex->DrawId())
     {
         mHeatDraws.back().mCount += count;
         return;
     }
-    const HeatDraw draw = {pTex, first, count};
+    const HeatDraw draw = {pTex->DrawId(), first, count};
     mHeatDraws.push_back(draw);
 }
 
@@ -235,6 +239,8 @@ void GLRenderer::DrawHaze(const RHazeParams& params)
         gl.glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(HeatVertex), (void*)offsetof(HeatVertex, level));
         gl.glEnableVertexAttribArray(2);
         gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(HeatVertex), (void*)offsetof(HeatVertex, u));
+        gl.glEnableVertexAttribArray(3);
+        gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(HeatVertex), (void*)offsetof(HeatVertex, layer));
     }
     const s32 heatW = (mTargetW + 3) / 4, heatH = (mTargetH + 3) / 4;
     if (heatW != mHeatW || heatH != mHeatH)
@@ -266,7 +272,7 @@ void GLRenderer::DrawHaze(const RHazeParams& params)
     gl.glBindVertexArray(mHeatVao);
     gl.glBindBuffer(GL_ARRAY_BUFFER, mHeatVbo);
     // Grouped by texture: the flames share a few animation frames.
-    std::stable_sort(mHeatDraws.begin(), mHeatDraws.end(), [](const HeatDraw& a, const HeatDraw& b) { return a.mpTex < b.mpTex; });
+    std::stable_sort(mHeatDraws.begin(), mHeatDraws.end(), [](const HeatDraw& a, const HeatDraw& b) { return a.mTex < b.mTex; });
     mHeatSorted.clear();
     for (size_t i = 0; i < mHeatDraws.size(); i++)
     {
@@ -284,13 +290,13 @@ void GLRenderer::DrawHaze(const RHazeParams& params)
     gl.glBindSampler(0, mSamplerLinear);
     for (size_t i = 0, first = 0; i < mHeatDraws.size();)
     {
-        RTexture* pTex = mHeatDraws[i].mpTex;
+        const GLuint tex = mHeatDraws[i].mTex;
         size_t count = 0;
-        for (; i < mHeatDraws.size() && mHeatDraws[i].mpTex == pTex; i++)
+        for (; i < mHeatDraws.size() && mHeatDraws[i].mTex == tex; i++)
         {
             count += mHeatDraws[i].mCount;
         }
-        gl.glBindTexture(GL_TEXTURE_2D, pTex->mId);
+        gl.glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
         gl.glDrawArrays(GL_TRIANGLES, (GLint)first, (GLsizei)count);
         first += count;
     }
@@ -318,7 +324,7 @@ void GLRenderer::DrawHaze(const RHazeParams& params)
     BlitColour(ms ? mMsColour[0] : mFboTex, ms, mHazeTex, c0, r0, c1, r1);
     if (mTargetsShadows)
     {
-        // The soft shadows are applied at the end of the frame (ApplyShadows): their mask is distorted too.
+        // The soft shadows are applied at the end of the frame (the final pass, Compose): their mask is distorted too.
         BlitColour(ms ? mMsColour[2] : mShadowTex, ms, mHazeMaskTex, c0, r0, c1, r1);
     }
 

@@ -1,0 +1,32 @@
+--- a/common/net/engine/spawn.cpp
++++ b/common/net/engine/spawn.cpp
+@@ -10,6 +10,8 @@
+ #include "reg2client/hooks.hpp"
+ #include "reg2client/rand/state.hpp"
+ #include "reg2client/game.hpp"
++#include <cassert>
++#include <string.h>
+ using namespace reg2client;
+ 
+ 
+@@ -25,11 +27,15 @@
+     {
+         return;
+     }
+-    Camera view = *c;
+-    view.SetScreenSize(1920, 1080);
+-    view.UpdateBoundaries();
+-    c->mViewBounds = view.mViewBounds;
+-    c->mPaddedViewBounds = view.mPaddedViewBounds;
++    // reg2client: a copy of the host's camera, by its bytes (reG2: Camera view = *c)
++    alignas(16) static unsigned char sCopy[1024];
++    assert(CameraView::Size() <= sizeof(sCopy));
++    memcpy(sCopy, c.Object(), CameraView::Size());
++    CameraPtr view(sCopy);
++    view->SetScreenSize(1920, 1080);
++    view->UpdateBoundaries();
++    c->mViewBounds = view->mViewBounds;
++    c->mPaddedViewBounds = view->mPaddedViewBounds;
+ }
+ 
+ // What the game counts as on screen (a ped's AI, a car's route, spawning) is every player's view on both ends: its

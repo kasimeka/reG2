@@ -1,0 +1,208 @@
+--- a/common/net/maps.cpp
++++ b/common/net/maps.cpp
+@@ -1,7 +1,7 @@
+ // port/net (port/docs/netcode.md, "Running"): see maps.hpp.
+ #include "maps.hpp"
+-#include "cmdline.hpp"
+ #include "core/map_players.hpp"
++#include "core/protocol.hpp"
+ #include "core/player_limit.hpp"
+ #include <ctype.h>
+ #include <stdio.h>
+@@ -14,16 +14,13 @@
+ {
+ std::string GameFolder()
+ {
+-    char* dir = SDL_GetCurrentDirectory();
+-    const std::string s = dir ? dir : "the game folder";
+-    SDL_free(dir);
+-    return s;
++    return "the game folder"; // reg2client: the host's, which opens the game's files (port_fopen)
+ }
+ 
+ // The PLAYER_PEDs of data/<scr> (-1: unreadable)
+ int ScriptPlayerPeds(const std::string& scr)
+ {
+-    FILE* f = fopen(("data/" + scr).c_str(), "rb"); // the port's: whatever the case, as the game opens it
++    FILE* f = port_fopen(("data/" + scr).c_str(), "rb"); // the port's: whatever the case, as the game opens it
+     if (!f)
+     {
+         return -1;
+@@ -33,18 +30,16 @@
+     fclose(f);
+     return net::ScriptPlayerPeds(data.data(), n);
+ }
++} // namespace
+ 
+-// data/<name>.mmp's files into <g> ([MapFiles] GMPFile, STYFile, SCRFile) and the players it is made for into <players>
+-// (net::MapPlayers); false: no such map (printed if <required>), one of its files missing, names a client would refuse
+-// (net::BareFileName) or a script without players, printed
+-bool ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required, int* players)
++bool net::ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required, int* players)
+ {
+     if (!net::BareFileName(name, ""))
+     {
+         fprintf(stderr, "net: %s: a map's name is letters, digits, - and _ (at most %u)\n", name.c_str(), (unsigned)net::kMaxFileName);
+         return false;
+     }
+-    FILE* f = fopen(("data/" + name + ".mmp").c_str(), "r");
++    FILE* f = port_fopen(("data/" + name + ".mmp").c_str(), "r");
+     if (!f)
+     {
+         if (required)
+@@ -98,7 +93,7 @@
+     bool found = true;
+     for (const std::string* file : {&g.gmp, &g.sty, &g.scr})
+     {
+-        FILE* data = fopen(("data/" + *file).c_str(), "rb"); // the port's: whatever the case, as the game opens it
++        FILE* data = port_fopen(("data/" + *file).c_str(), "rb"); // the port's: whatever the case, as the game opens it
+         if (data)
+         {
+             fclose(data);
+@@ -113,7 +108,7 @@
+     {
+         return false;
+     }
+-    const int peds = ScriptPlayerPeds(g.scr);
++    const int peds = ::ScriptPlayerPeds(g.scr); // this file's, not net::'s of the script data
+     *players = net::MapPlayers(peds, playerCount);
+     if (*players < 1)
+     {
+@@ -123,37 +118,9 @@
+     return true;
+ }
+ 
+-// Every playable map of data/, once each (net::OneOfEachMap), by name
+-std::vector<net::MapFiles> DataMaps()
+-{
+-    std::vector<net::MapFiles> all;
+-    std::vector<net::MapChoice> choices;
+-    int count = 0;
+-    char** files = SDL_GlobDirectory("data", "*.mmp", SDL_GLOB_CASEINSENSITIVE, &count);
+-    for (int i = 0; files && i < count; i++)
+-    {
+-        const std::string name = std::string(files[i]).substr(0, strlen(files[i]) - 4);
+-        net::engine::NetworkGame g;
+-        int players = 0;
+-        if (ReadMmp(name, g, false, &players) && net::Playable(name, g.gmp, "left out"))
+-        {
+-            all.push_back(net::MapFiles{name, g.gmp, g.sty, g.scr, players});
+-            choices.push_back(net::MapChoice{name, g.gmp, g.sty, players});
+-        }
+-    }
+-    SDL_free(files);
+-    std::vector<net::MapFiles> maps;
+-    for (size_t i : net::OneOfEachMap(choices))
+-    {
+-        maps.push_back(all[i]);
+-    }
+-    return maps;
+-}
+-} // namespace
+-
+ bool net::Playable(const std::string& name, const std::string& gmp, const char* then)
+ {
+-    FILE* f = fopen(("data/" + gmp).c_str(), "rb"); // the port's: whatever the case, as the game opens it
++    FILE* f = port_fopen(("data/" + gmp).c_str(), "rb"); // the port's: whatever the case, as the game opens it
+     std::vector<uint8_t> data;
+     if (f)
+     {
+@@ -191,7 +158,7 @@
+     {
+         return name;
+     }
+-    FILE* f = fopen(("data/" + name + ".mmp").c_str(), "r");
++    FILE* f = port_fopen(("data/" + name + ".mmp").c_str(), "r");
+     if (!f)
+     {
+         return name;
+@@ -233,89 +200,3 @@
+     }
+     return title.empty() ? name : title;
+ }
+-
+-bool net::SetUpMaps(const std::string& firstMap, const std::string& maps, ServerConfig& sc)
+-{
+-    std::string map = firstMap;
+-    // The rotation: each a map's files, the first played first
+-    for (const std::string& name : maps.empty() ? std::vector<std::string>() : SplitCommas(maps))
+-    {
+-        engine::NetworkGame files;
+-        int players = 0;
+-        if (!ReadMmp(name, files, true, &players))
+-        {
+-            return false;
+-        }
+-        if (Playable(name, files.gmp, "left out of the rotation"))
+-        {
+-            sc.maps.push_back(MapFiles{name, files.gmp, files.sty, files.scr, players});
+-        }
+-    }
+-    if (!maps.empty() && sc.maps.empty())
+-    {
+-        fprintf(stderr, "net: --maps %s: no map there is playable\n", maps.c_str());
+-        return false;
+-    }
+-    // Neither --maps nor --map: every map there is, in turn
+-    if (maps.empty() && map.empty())
+-    {
+-        sc.maps = DataMaps();
+-        if (sc.maps.empty())
+-        {
+-            fprintf(stderr, "net: no playable map (data/*.mmp) in %s\n", GameFolder().c_str());
+-            return false;
+-        }
+-    }
+-    if (!sc.maps.empty())
+-    {
+-        map = sc.maps[0].name;
+-    }
+-    const int asked = sc.game.players;
+-    int firstPlayers = 0;
+-    if (!ReadMmp(map, sc.game, true, &firstPlayers) || !Playable(map, sc.game.gmp, "the server can't play it"))
+-    {
+-        return false;
+-    }
+-    // What a vote chooses from: the rotation, else every map there is
+-    sc.voteMaps = sc.maps.size() < 2 ? DataMaps() : sc.maps;
+-    // By name, else by script (Mini City's .mmp files share one, each its own player count)
+-    sc.currentMap = -1;
+-    for (size_t m = 0; m < sc.voteMaps.size(); m++)
+-    {
+-        sc.currentMap = sc.currentMap < 0 && sc.voteMaps[m].scr == sc.game.scr ? (int)m : sc.currentMap;
+-    }
+-    for (size_t m = 0; m < sc.voteMaps.size(); m++)
+-    {
+-        sc.currentMap = SDL_strcasecmp(sc.voteMaps[m].name.c_str(), map.c_str()) == 0 ? (int)m : sc.currentMap;
+-    }
+-    if (sc.currentMap < 0) // a map of its own: in the list too
+-    {
+-        sc.voteMaps.insert(sc.voteMaps.begin(), MapFiles{map, sc.game.gmp, sc.game.sty, sc.game.scr, firstPlayers});
+-        sc.currentMap = 0;
+-    }
+-    // Every map has the server's slots: past its PLAYER_PEDs, players start at its restart zones (engine/starts.cpp)
+-    sc.slots = asked ? asked : kMaxPlayers;
+-    sc.game.players = sc.slots;
+-    std::string fewer;
+-    for (const MapFiles& m : sc.maps.empty() ? std::vector<MapFiles>{sc.voteMaps[sc.currentMap]} : sc.maps)
+-    {
+-        if (m.players < sc.slots)
+-        {
+-            fewer += (fewer.empty() ? "" : ", ") + MapTitle(m.name) + " (" + std::to_string(m.players) + ")";
+-        }
+-    }
+-    if (!fewer.empty())
+-    {
+-        printf("net: warning: maps made for fewer than %d players, whose scripts may leave the others out: %s\n", sc.slots, fewer.c_str());
+-    }
+-    std::string rotation;
+-    for (const MapFiles& m : sc.maps)
+-    {
+-        rotation += (rotation.empty() ? "" : ", ") + m.name;
+-    }
+-    if (sc.maps.size() > 1)
+-    {
+-        printf("net: maps in turn: %s\n", rotation.c_str());
+-    }
+-    return true;
+-}

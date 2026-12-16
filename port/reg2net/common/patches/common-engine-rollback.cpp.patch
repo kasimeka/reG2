@@ -1,0 +1,45 @@
+--- a/common/net/engine/rollback.cpp
++++ b/common/net/engine/rollback.cpp
+@@ -1,6 +1,7 @@
+ // port/net (port/docs/netcode.md, "The rollback set"): a client saves the game after every tick and, when a snapshot for an
+ // older tick arrives, restores that tick, applies the snapshot and resimulates up to now with its own inputs.
+ #include "internal.hpp"
++#include <vector>
+ #include "world.hpp"
+ #include "dev/dev.hpp"
+ #include <algorithm>
+@@ -130,16 +131,16 @@
+     // are. Restored, a volume changed in the pause menu would go back to the old one for good, and a loop started since the
+     // snapshot's tick (a machine gun) played on with nothing left to stop it. Its audio entities, which follow game
+     // objects, are restored.
+-    const size_t to = offsetof(sound_obj, mUnused1440);
+-    static unsigned char sLive[offsetof(sound_obj, mUnused1440)];
+-    unsigned char* channels = (unsigned char*)&gSound_obj;
+-    memcpy(sLive, channels, to);
++    const size_t to = Layouts().sound_obj.mUnused1440; // reg2client: the host's layout
++    static std::vector<unsigned char> sLive(to);
++    unsigned char* channels = (unsigned char*)gSound_obj.Get().Object();
++    memcpy(sLive.data(), channels, to);
+     // So do the radios, from the car radio's stations (mRadioEmitters) on: a resimulation runs no sound, so the saves
+     // would hold the radio's state from before the player got in, and the car radio would start again on another station
+     // every tick; and every correction would start the police radio's call again over itself
+-    const size_t radio = offsetof(sound_obj, mRadioEmitters);
+-    static unsigned char sRadio[sound_objView::Size() - offsetof(sound_obj, mRadioEmitters)];
+-    memcpy(sRadio, (unsigned char*)&gSound_obj + radio, sizeof(sRadio));
++    const size_t radio = Layouts().sound_obj.mRadioEmitters;
++    static std::vector<unsigned char> sRadio(sound_objView::Size() - radio);
++    memcpy(sRadio.data(), channels + radio, sRadio.size());
+     // The window's size is this machine's, not the world's: a resize since the save (its cameras' screen size, set only
+     // on a change) would otherwise go back to the old one for good
+     CameraPtr view = gGame_0x40 && gGame_0x40->mLocalPlayer ? &gGame_0x40->mLocalPlayer->mViewCamera : NULL;
+@@ -149,8 +150,8 @@
+     {
+         gGame_0x40->SetScreenSize(screenW, screenH);
+     }
+-    memcpy(channels, sLive, to);
+-    memcpy((unsigned char*)&gSound_obj + radio, sRadio, sizeof(sRadio));
++    memcpy(channels, sLive.data(), to);
++    memcpy(channels + radio, sRadio.data(), sRadio.size());
+     RestoreReplicas(in.mImpl->replicas);
+     ResimFrom(in.tick);
+ }

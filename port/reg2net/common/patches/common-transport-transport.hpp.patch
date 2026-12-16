@@ -1,0 +1,22 @@
+--- a/common/net/transport/transport.hpp
++++ b/common/net/transport/transport.hpp
+@@ -21,6 +21,7 @@
+     uint32_t peer = 0; // stable while connected; reused after a disconnect
+     uint8_t channel = 0;
+     std::vector<uint8_t> data;
++    long long receivedMs = 0; // reg2client: when the network thread took it (CreateThreaded); 0: when polled
+ };
+ 
+ class Transport
+@@ -64,6 +65,10 @@
+ };
+ // A link conditioner around <inner> (taking it over), on this end's sends; use it on both ends.
+ Transport* CreateConditioner(Transport* inner, const LinkShape& shape);
+-// Starts connecting to host:port (a kConnect event follows, or kDisconnect on failure); its peer is 0
++// Starts connecting to host:port (a kConnect event follows, or kDisconnect on failure); its peer is 0. reg2client: on
++// its own thread (CreateThreaded)
+ Transport* CreateClientTransport(const char* host, uint16_t port, std::string* error);
++// reg2client: <inner> (taken over) serviced on its own thread, the caller's thread trading events and sends with it
++// through lock-free rings (threaded.cpp)
++Transport* CreateThreaded(Transport* inner);
+ } // namespace net

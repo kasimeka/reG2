@@ -1,0 +1,20 @@
+--- a/common/net/engine/stats.cpp
++++ b/common/net/engine/stats.cpp
+@@ -24,7 +24,7 @@
+     {
+         ++*pPeds;
+     }
+-    *pChars = (int)(sizeof(gChar_B4_Pool->mPool.mPool) / sizeof(gChar_B4_Pool->mPool.mPool[0]));
++    *pChars = (int)GTA2_COUNTOF(gChar_B4_Pool->mPool.mPool);
+     for (CharPtr c = gChar_B4_Pool->mPool.mpHead; c; c = c->mpNext)
+     {
+         --*pChars;
+@@ -33,7 +33,7 @@
+ 
+ void net::engine::ShapeUse(int* pSprites, int* pShapes, int* pUnheld)
+ {
+-    const int n = (int)(sizeof(gSpritePool->mPool.mPool) / sizeof(gSpritePool->mPool.mPool[0]));
++    const int n = (int)GTA2_COUNTOF(gSpritePool->mPool.mPool);
+     std::vector<char> free(n);
+     for (SpritePtr s = gSpritePool->mPool.mpHead; s; s = s->mpNext)
+     {
