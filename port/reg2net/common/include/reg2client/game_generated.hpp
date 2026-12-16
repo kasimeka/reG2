@@ -3531,7 +3531,7 @@ union SoundObject_SoundObjectType
     SpritePtr pSprite;
     void* pAny;
 };
-static_assert(sizeof(SoundObject_SoundObjectType) == 8);
+static_assert(sizeof(void*) != 8 || sizeof(SoundObject_SoundObjectType) == 8);
 
 struct SoundObject
 {
@@ -3540,7 +3540,7 @@ struct SoundObject
     int32_t mSoundEntry;
     SoundObject_SoundObjectType mpAny;
 };
-static_assert(sizeof(SoundObject) == 24);
+static_assert(sizeof(void*) != 8 || sizeof(SoundObject) == 24);
 
 struct SoundEntry
 {
@@ -3550,7 +3550,7 @@ struct SoundEntry
     SoundObject mSoundObj;
     int32_t mPendingVoice;
 };
-static_assert(sizeof(SoundEntry) == 40);
+static_assert(sizeof(void*) != 8 || sizeof(SoundEntry) == 40);
 
 struct SoundPos
 {

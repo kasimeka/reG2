@@ -459,6 +459,8 @@ class Gen:
     def emit_values(self) -> list[str]:
         out = ["// The value types the engine copies: every member, in the game's order (the host's must match)."]
         done: set[str] = set()
+        # Records holding a pointer or a handle, whose size the model (a 64-bit build) gives for 8-byte pointers only
+        pointer_sized: set[str] = set()
 
         def one(name: str) -> None:
             if name in done:
@@ -479,7 +481,12 @@ class Gen:
             for b in r["bases"]:
                 one(b)
             bases = (" : " + ", ".join(f"public {ident(b)}" for b in r["bases"])) if r["bases"] else ""
-            out.append(f"{kw} {ident(name)}{bases}\n{{\n" + "\n".join(lines) + f"\n}};\nstatic_assert(sizeof({ident(name)}) == {r['size']});")
+            nested = {rec for f in r["fields"] for rec, _ in self.records_in(parse(f["type"]), name)}
+            if any("*" in line or "Ptr " in line for line in lines) or nested & pointer_sized:
+                pointer_sized.add(name)
+            size = f"sizeof({ident(name)}) == {r['size']}"
+            check = f"sizeof(void*) != 8 || {size}" if name in pointer_sized else size
+            out.append(f"{kw} {ident(name)}{bases}\n{{\n" + "\n".join(lines) + f"\n}};\nstatic_assert({check});")
 
         for v in sorted(self.values):
             one(v)
