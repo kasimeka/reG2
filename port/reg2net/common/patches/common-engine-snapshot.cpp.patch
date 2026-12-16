@@ -24,7 +24,21 @@
  }
  
  bool port_PadMode(); // compat/src/pad.cpp
-@@ -407,7 +407,7 @@
+@@ -280,6 +280,13 @@
+     return port_PadMode();
+ }
+ 
++bool port_TouchMode(); // the host's touch controls (reG2's PortTouch::Shown)
++
++bool net::engine::TouchMode()
++{
++    return port_TouchMode();
++}
++
+ void net::engine::IdleWait()
+ {
+     // The game spins on its message loop and RunGameFrame until winmain.cpp's sMatchStartTime, as the original does,
+@@ -407,7 +414,7 @@
      const s16 zoneTurn = ZoneTurn(); // the server's: a player put in the game here takes a restart zone in its turn
      ApplySlots(snap);
      ZoneTurn() = zoneTurn;
@@ -33,7 +47,7 @@
      NoteSeats(snap);
      for (const EntityState& e : snap.entities)
      {
-@@ -428,7 +428,7 @@
+@@ -428,7 +435,7 @@
  
  // --- A client's view ---
  
@@ -42,7 +56,7 @@
  {
      out.clear();
      for (int i = 0; i < PlayerCount(); i++)
-@@ -462,7 +462,7 @@
+@@ -462,7 +469,7 @@
      s16 mId;
      int32_t mX, mY;
  };

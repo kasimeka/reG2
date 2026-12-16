@@ -448,8 +448,8 @@
 +    *pEvents = mEvents;
 +    *pCount = (size_t)mEventCount;
      return true;
- }
- 
++}
++
 +// Into the next free slot until the transport has none or the slots are full; a pong is taken at once
 +void net::Client::PollEvents()
 +{
@@ -457,8 +457,8 @@
 +    {
 +        mEventCount += !TakePong(mEvents[mEventCount]);
 +    }
-+}
-+
+ }
+ 
  // Between frames: polled every millisecond or so, so a pong is timed when it comes, not at the next frame
  void net::Client::Idle()
  {
@@ -1173,7 +1173,7 @@
          }
      }
      const std::string done = CompleteCommand(line, mMaps, names, options);
-@@ -1787,12 +1881,12 @@
+@@ -1787,13 +1881,32 @@
      const engine::LocalChat chat = engine::TakeLocalChat();
      if (mWasChatting && !chat.chatting)
      {
@@ -1185,11 +1185,31 @@
 +            line[i] = (char)(chat.text[i] & 0x7F);
          }
 -        if (!line.empty() && line[0] == '/')
-+        if (line[0] == '/')
++        const auto is = [&line](const char* word) {
++            size_t i = 0;
++            for (; word[i] && tolower((unsigned char)line[i]) == word[i]; i++)
++            {
++            }
++            return !word[i] && !line[i];
++        };
++        if (is("/help"))
          {
++            // Here, not the server's: the commands it takes, as chat lines (the chat shows engine::kChatLines)
++            static const char* const kHelp[] = {"/ready: you are ready to play (in the warmup)", "/start: a vote to start the round now",
++                                                "/map 2, or /map and its name: a vote for that map", "/kick and a name: a vote to kick that player",
++                                                "/yes or /no: your vote"};
++            static_assert(sizeof(kHelp) / sizeof(kHelp[0]) <= engine::kChatLines);
++            for (const char* help : kHelp)
++            {
++                engine::AddChatLine(help);
++            }
++        }
++        else if (line[0] == '/')
++        {
              SendCommand(line);
          }
-@@ -1813,7 +1907,7 @@
+     }
+@@ -1813,7 +1926,7 @@
      {
          int p = 0;
          uint32_t b = 0;
@@ -1198,7 +1218,7 @@
          if (!engine::PlayerOf(e, &p, &b) || p < 0 || p >= 32)
          {
              continue;
-@@ -1824,7 +1918,10 @@
+@@ -1824,7 +1937,10 @@
          }
          else if ((mChatting >> p & 1) && !line.empty() && line[0] != '/')
          {
@@ -1210,7 +1230,7 @@
          }
      }
      mChatting = chatting;
-@@ -1834,7 +1931,7 @@
+@@ -1834,7 +1950,7 @@
  {
      const engine::Round& r = engine::CurrentRound();
      const Snapshot& snap = mReceived[mLatestTick % kRing];
@@ -1219,7 +1239,7 @@
      for (const EntityState& e : snap.entities)
      {
          int p = 0;
-@@ -1845,15 +1942,15 @@
+@@ -1845,15 +1961,15 @@
          }
      }
      // The results show the scores the round ended with: the game goes on meanwhile, and so do the frags. They stay up
@@ -1240,12 +1260,16 @@
      }
      auto bits = [](unsigned v) {
          int n = 0;
-@@ -1869,15 +1966,23 @@
+@@ -1868,16 +1984,26 @@
+         mMapCursor = 0;
      }
      engine::SetRoundPad(r.phase == kPhaseResults && !mMaps.empty());
-     const bool pad = engine::PadMode();
+-    const bool pad = engine::PadMode();
 -    std::string banner;
 -    const bool hidden = !mConnected || mLeft || engine::MenuOpen(); // the pause menu alone over the frame
++    // The touch controls first: they may drive a virtual gamepad (reG2's), whose buttons aren't on the screen
++    const bool touch = engine::TouchMode(); // no keys to name: its buttons, and chat commands
++    const bool pad = !touch && engine::PadMode();
 +    engine::OverlayLine banner;
 +    const bool hidden = !Online() || engine::MenuOpen(); // the pause menu alone over the frame
      if (r.phase == kPhaseCountdown && !hidden && !results)
@@ -1269,7 +1293,7 @@
      if (hidden)
      {
          // nothing: the connection's own lines show
-@@ -1894,12 +1999,16 @@
+@@ -1894,23 +2020,38 @@
          lines.push_back("Warmup");
          if (in < r.minPlayers)
          {
@@ -1289,7 +1313,12 @@
          }
          if (mSlot < kRoundSlots && (r.ready >> mSlot & 1))
          {
-@@ -1909,8 +2018,17 @@
+             lines.push_back("You are ready");
+         }
+-        lines.push_back(pad ? "Start: ready   Back: scores" : "F1 ready   F10 chat   Esc menu");
++        lines.push_back(pad     ? "Start: ready   Back: scores"
++                        : touch ? "Ready: say /ready in the chat   /help: the commands"
++                                : "F1 ready   F10 chat   Esc menu   /help in the chat: the commands");
      }
      else if (results)
      {
@@ -1309,7 +1338,7 @@
          const bool tag = mGameType == 3; // the longest "it" wins
          const bool points = mGameType == 2; // the most money wins
          std::sort(board.begin(), board.end(), [tag, points](const ScoreRow& a, const ScoreRow& b) {
-@@ -1921,13 +2039,27 @@
+@@ -1921,15 +2062,30 @@
          lines.push_back(tag ? "Player\tTime IT\tFrags\tDeaths" : points ? "Player\tPoints\tFrags\tDeaths" : "Player\tFrags\tDeaths");
          for (const ScoreRow& row : board)
          {
@@ -1340,9 +1369,13 @@
 +            lines.emplace_back().Format("The next round: %s", mMapTitle.c_str());
 +        }
          lines.push_back("");
-         lines.push_back(pad ? "\tNext map (d-pad and A)\tVotes\t" : "\tNext map (its number, or arrows and Enter)\tVotes\t");
+-        lines.push_back(pad ? "\tNext map (d-pad and A)\tVotes\t" : "\tNext map (its number, or arrows and Enter)\tVotes\t");
++        // The header short: the table is as wide as its widest row, and a narrow screen shrinks it to fit
++        lines.push_back("\tNext map\tVotes\t");
          for (size_t m = 0; m < mMaps.size(); m++)
-@@ -1938,43 +2070,74 @@
+         {
+             int votes = 0;
+@@ -1938,43 +2094,77 @@
                  votes += r.mapChoice[i] == m + 1;
              }
              const bool mine = mSlot < kRoundSlots && r.mapChoice[mSlot] == m + 1;
@@ -1367,6 +1400,9 @@
 +            }
 +            line.Append(mine ? "\tyou" : "\t");
          }
++        lines.push_back(pad     ? "Choose with the d-pad, vote with A"
++                        : touch ? "Choose with the arrows, vote with OK"
++                                : "Vote with its number, or the arrows and Enter");
      }
 -    const std::string what = r.voteKind == kVoteNone    ? std::string()
 -                             : r.voteKind == kVoteStart ? "start the round"
@@ -1429,11 +1465,11 @@
 -                        std::to_string(r.voteLeft) + " s" + (mine ? "" : pad ? "   Start: vote" : "   Y / N"));
 +        engine::OverlayLine& line = lines.emplace_back();
 +        line.Format("Vote: %s   %d yes, %d no   %d s%s", what.c_str(), bits(r.voteYes), bits(r.voteNo), (int)r.voteLeft,
-+                    mine ? "" : pad ? "   Start: vote" : "   Y / N");
++                    mine ? "" : pad ? "   Start: vote" : touch ? "   say /yes or /no" : "   Y / N");
      }
      engine::SetNetPanel(lines);
  }
-@@ -1985,7 +2148,7 @@
+@@ -1985,7 +2175,7 @@
      return ms == kPingNone ? -1 : ms == kPingBot ? -2 : (int)ms;
  }
  
@@ -1442,7 +1478,7 @@
  {
      if (!shown)
      {
-@@ -1993,48 +2156,46 @@
+@@ -1993,48 +2183,47 @@
          return;
      }
      const engine::Round& r = engine::CurrentRound();
@@ -1494,21 +1530,23 @@
 +    board.lines[1].Set("");
 +    board.lines[1].Format("%zu of %d players   %s:%u", players.size(), engine::PlayerCount(), mConfig.host.c_str(), (unsigned)mConfig.port);
      // What the round panel it hides would have asked of this player
-     const bool pad = engine::PadMode();
+-    const bool pad = engine::PadMode();
++    const bool touch = engine::TouchMode();
++    const bool pad = !touch && engine::PadMode();
      const bool unready = r.phase == kPhaseWarmup && r.minPlayers && !(mSlot < kRoundSlots && (r.ready >> mSlot & 1));
      const bool vote = r.voteKind != kVoteNone && !(mSlot < kRoundSlots && ((r.voteYes | r.voteNo) >> mSlot & 1));
 -    board.hint = fromMenu ? (pad ? "B: back" : "Esc: back")
 -                 : vote   ? (pad ? "Vote in the Start menu" : "Vote: Y / N")
 -                 : unready ? (pad ? "Ready in the Start menu" : "F1: ready")
 -                           : "";
-+    board.hint.Set(fromMenu  ? (pad ? "B: back" : "Esc: back")
-+                   : vote    ? (pad ? "Vote in the Start menu" : "Vote: Y / N")
-+                   : unready ? (pad ? "Ready in the Start menu" : "F1: ready")
-+                             : "");
++    board.hint.Set(fromMenu  ? (pad ? "B: back" : touch ? "BACK: back" : "Esc: back")
++                   : vote    ? (pad ? "Vote in the Start menu" : touch ? "Vote: say /yes or /no" : "Vote: Y / N")
++                   : unready ? (pad ? "Ready in the Start menu" : touch ? "Ready: say /ready" : "F1: ready")
++                             : (touch ? "/help in the chat: the commands" : "F10 chat, /help: the commands"));
      board.scoreHeading = mGameType == 3 ? "Time IT" : mGameType == 2 ? "Points" : "Frags";
      board.clock = mGameType == 3;
      board.money = mGameType != 2;
-@@ -2046,7 +2207,7 @@
+@@ -2046,7 +2235,7 @@
  void net::Client::BotRound()
  {
      // Not synced: the round is the last game's still, its flags by the slots before a map change renumbered them
@@ -1517,7 +1555,7 @@
      {
          return;
      }
-@@ -2058,7 +2219,9 @@
+@@ -2058,7 +2247,9 @@
      }
      else if (Env().botVoteMap2 && r.phase == kPhaseResults && !mMaps.empty() && mSlot < kRoundSlots && !r.mapChoice[mSlot])
      {

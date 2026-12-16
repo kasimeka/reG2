@@ -18,6 +18,10 @@ bool port_PadMode()
 {
     return reg2client::TheHost().input.PadMode();
 }
+bool port_TouchMode()
+{
+    return reg2client::TheHost().input.TouchMode != nullptr && reg2client::TheHost().input.TouchMode();
+}
 bool port_ScoresHeld()
 {
     return reg2client::TheHost().input.ScoresHeld();

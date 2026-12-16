@@ -1886,7 +1886,26 @@ void net::Client::WatchChat()
         {
             line[i] = (char)(chat.text[i] & 0x7F);
         }
-        if (line[0] == '/')
+        const auto is = [&line](const char* word) {
+            size_t i = 0;
+            for (; word[i] && tolower((unsigned char)line[i]) == word[i]; i++)
+            {
+            }
+            return !word[i] && !line[i];
+        };
+        if (is("/help"))
+        {
+            // Here, not the server's: the commands it takes, as chat lines (the chat shows engine::kChatLines)
+            static const char* const kHelp[] = {"/ready: you are ready to play (in the warmup)", "/start: a vote to start the round now",
+                                                "/map 2, or /map and its name: a vote for that map", "/kick and a name: a vote to kick that player",
+                                                "/yes or /no: your vote"};
+            static_assert(sizeof(kHelp) / sizeof(kHelp[0]) <= engine::kChatLines);
+            for (const char* help : kHelp)
+            {
+                engine::AddChatLine(help);
+            }
+        }
+        else if (line[0] == '/')
         {
             SendCommand(line);
         }
@@ -1965,7 +1984,9 @@ void net::Client::ShowRound()
         mMapCursor = 0;
     }
     engine::SetRoundPad(r.phase == kPhaseResults && !mMaps.empty());
-    const bool pad = engine::PadMode();
+    // The touch controls first: they may drive a virtual gamepad (reG2's), whose buttons aren't on the screen
+    const bool touch = engine::TouchMode(); // no keys to name: its buttons, and chat commands
+    const bool pad = !touch && engine::PadMode();
     engine::OverlayLine banner;
     const bool hidden = !Online() || engine::MenuOpen(); // the pause menu alone over the frame
     if (r.phase == kPhaseCountdown && !hidden && !results)
@@ -2014,7 +2035,9 @@ void net::Client::ShowRound()
         {
             lines.push_back("You are ready");
         }
-        lines.push_back(pad ? "Start: ready   Back: scores" : "F1 ready   F10 chat   Esc menu");
+        lines.push_back(pad     ? "Start: ready   Back: scores"
+                        : touch ? "Ready: say /ready in the chat   /help: the commands"
+                                : "F1 ready   F10 chat   Esc menu   /help in the chat: the commands");
     }
     else if (results)
     {
@@ -2061,7 +2084,8 @@ void net::Client::ShowRound()
             lines.emplace_back().Format("The next round: %s", mMapTitle.c_str());
         }
         lines.push_back("");
-        lines.push_back(pad ? "\tNext map (d-pad and A)\tVotes\t" : "\tNext map (its number, or arrows and Enter)\tVotes\t");
+        // The header short: the table is as wide as its widest row, and a narrow screen shrinks it to fit
+        lines.push_back("\tNext map\tVotes\t");
         for (size_t m = 0; m < mMaps.size(); m++)
         {
             int votes = 0;
@@ -2088,6 +2112,9 @@ void net::Client::ShowRound()
             }
             line.Append(mine ? "\tyou" : "\t");
         }
+        lines.push_back(pad     ? "Choose with the d-pad, vote with A"
+                        : touch ? "Choose with the arrows, vote with OK"
+                                : "Vote with its number, or the arrows and Enter");
     }
     engine::OverlayLine what;
     if (r.voteKind == kVoteStart)
@@ -2137,7 +2164,7 @@ void net::Client::ShowRound()
         lines.push_back("");
         engine::OverlayLine& line = lines.emplace_back();
         line.Format("Vote: %s   %d yes, %d no   %d s%s", what.c_str(), bits(r.voteYes), bits(r.voteNo), (int)r.voteLeft,
-                    mine ? "" : pad ? "   Start: vote" : "   Y / N");
+                    mine ? "" : pad ? "   Start: vote" : touch ? "   say /yes or /no" : "   Y / N");
     }
     engine::SetNetPanel(lines);
 }
@@ -2189,13 +2216,14 @@ void net::Client::ShowScoreboard(const engine::PlayerRows& players, bool shown, 
     board.lines[1].Set("");
     board.lines[1].Format("%zu of %d players   %s:%u", players.size(), engine::PlayerCount(), mConfig.host.c_str(), (unsigned)mConfig.port);
     // What the round panel it hides would have asked of this player
-    const bool pad = engine::PadMode();
+    const bool touch = engine::TouchMode();
+    const bool pad = !touch && engine::PadMode();
     const bool unready = r.phase == kPhaseWarmup && r.minPlayers && !(mSlot < kRoundSlots && (r.ready >> mSlot & 1));
     const bool vote = r.voteKind != kVoteNone && !(mSlot < kRoundSlots && ((r.voteYes | r.voteNo) >> mSlot & 1));
-    board.hint.Set(fromMenu  ? (pad ? "B: back" : "Esc: back")
-                   : vote    ? (pad ? "Vote in the Start menu" : "Vote: Y / N")
-                   : unready ? (pad ? "Ready in the Start menu" : "F1: ready")
-                             : "");
+    board.hint.Set(fromMenu  ? (pad ? "B: back" : touch ? "BACK: back" : "Esc: back")
+                   : vote    ? (pad ? "Vote in the Start menu" : touch ? "Vote: say /yes or /no" : "Vote: Y / N")
+                   : unready ? (pad ? "Ready in the Start menu" : touch ? "Ready: say /ready" : "F1: ready")
+                             : (touch ? "/help in the chat: the commands" : "F10 chat, /help: the commands"));
     board.scoreHeading = mGameType == 3 ? "Time IT" : mGameType == 2 ? "Points" : "Frags";
     board.clock = mGameType == 3;
     board.money = mGameType != 2;
