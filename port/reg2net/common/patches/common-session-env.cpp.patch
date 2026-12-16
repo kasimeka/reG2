@@ -1,0 +1,11 @@
+--- a/common/net/session/env.cpp
++++ b/common/net/session/env.cpp
+@@ -21,7 +21,7 @@
+         e.noForward = getenv("GTA2_NET_NOFORWARD") && atoi(getenv("GTA2_NET_NOFORWARD"));
+         e.holdFire = getenv("GTA2_NET_HOLDFIRE") && atoi(getenv("GTA2_NET_HOLDFIRE"));
+         e.holdAll = getenv("GTA2_NET_HOLDALL") && atoi(getenv("GTA2_NET_HOLDALL"));
+-        e.resimSaves = getenv("GTA2_NET_RESIMSAVES") ? atoi(getenv("GTA2_NET_RESIMSAVES")) : 4;
++        e.resimSaves = getenv("GTA2_NET_RESIMSAVES") ? std::optional<int>(atoi(getenv("GTA2_NET_RESIMSAVES"))) : std::nullopt;
+         e.smoothMs = getenv("GTA2_NET_SMOOTH_MS") ? (float)atof(getenv("GTA2_NET_SMOOTH_MS")) : 67.0f;
+         e.blendSelf = getenv("GTA2_NET_BLEND_SELF") ? (float)atof(getenv("GTA2_NET_BLEND_SELF")) : 0.5f;
+         e.navDump = getenv("GTA2_NET_NAVDUMP");

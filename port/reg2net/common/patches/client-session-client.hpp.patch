@@ -1,6 +1,6 @@
 --- a/client/net/session/client.hpp
 +++ b/client/net/session/client.hpp
-@@ -6,13 +6,18 @@
+@@ -6,13 +6,19 @@
  #include "../transport/transport.hpp"
  #include "../dev/client_probe.hpp"
  #include "bot.hpp"
@@ -10,6 +10,7 @@
  #include "recording.hpp"
  #include "round_flow.hpp"
  #include "session.hpp"
++#include <algorithm>
 +#include <array>
 +#include <bitset>
  #include <memory>
@@ -19,7 +20,7 @@
  #include <vector>
  
  namespace net
-@@ -63,6 +68,7 @@
+@@ -63,6 +69,7 @@
  class Client
  {
    public:
@@ -27,7 +28,7 @@
      // Connects and waits for the server's welcome (a few seconds at most): then the game to start is known
      bool Connect(const ClientConfig& config, engine::NetworkGame* pGame, std::string* error);
      // The same without waiting (the frontend's network page): PollConnect each frame, 1 welcomed, 0 not yet, -1 failed
-@@ -77,11 +83,14 @@
+@@ -77,11 +84,14 @@
      void Idle(); // between frames: a pong timed as it arrives, the rest kept for the frame
  
    private:
@@ -46,7 +47,7 @@
      };
      // What this client did and saw at a tick (by tick % kRing)
      struct TickRecord
-@@ -90,8 +99,8 @@
+@@ -90,8 +100,8 @@
          uint16_t typed = 0; // what its key press typed here (InputCmd::typed)
          uint32_t shownTick = 0; // the tick <predX>, <predY> and <shown> are for (0: none)
          float predX = 0, predY = 0; // where the local player was predicted to be
@@ -57,7 +58,7 @@
      };
      // For the log, every 300 frames
      struct Stats
-@@ -114,18 +123,19 @@
+@@ -114,18 +124,19 @@
          uint32_t staleRestores = 0; // a snapshot's save from before the last correction (Reconcile saved its tick no more)
      };
      void Step(); // the frame's work: what arrived, the input, the snapshot, the commands
@@ -79,7 +80,7 @@
      void TakeSnapshot();
      bool Saved(uint32_t tick) const; // the save of that tick, to reconcile a snapshot of it
      void FastForward(int ticks); // the ticks a jump forward skips, run at once, saved
-@@ -136,12 +146,13 @@
+@@ -136,12 +147,13 @@
      bool ChangeGame(const std::string& map, const std::string& gmp, const std::string& sty, const std::string& scr, const MapPrint& print,
                      int game, int players, int slot, uint32_t endTick);
      void StartOver(); // a new game (the next map): synced again from its first snapshot
@@ -94,7 +95,7 @@
      void RecordShown(); // what this tick shows, once its snapshot's correction is blended in (the display error)
      void PrintStats(const Snapshot& snap);
      int PacedTickUs();
-@@ -156,7 +167,7 @@
+@@ -156,7 +168,7 @@
      void ActOnMenu(); // what the pause menu chose: leave, ready, a vote
      std::string NoAnswer() const; // a join's error when the server never answered
      // The round flow (session/round_flow.cpp), a client's part: its commands to the server, its keys, the panel
@@ -103,7 +104,7 @@
      void RoundKeys(uint32_t& local, uint32_t key); // F1 ready in the warmup, Y / N on an open vote
      void CompleteChat(uint32_t& local, uint32_t key); // Tab in a command line: completed (CompleteCommand)
      void WatchChat(); // a chat line typed to its end that starts with '/' goes as a command
-@@ -164,16 +175,28 @@
+@@ -164,16 +176,28 @@
      void ShowRound(); // the warmup, countdown, results and an open vote over the frame
      // The scoreboard over the frame if <shown> (SCORES or the gamepad's Back held, the pause menu's PLAYERS <fromMenu>,
      // GTA2_NET_SCOREBOARD=1), else hidden
@@ -136,7 +137,7 @@
      int mSlot = 0;
      int mNextSlot = 0; // ours in the next game, during a map change's pause (the slots are renumbered); else mSlot
      int mTickMs = 33;
-@@ -183,26 +206,50 @@
+@@ -183,26 +207,77 @@
  
      // Snapshots by tick % kRing: the baselines
      Snapshot mReceived[kRing];
@@ -185,6 +186,33 @@
 +    static const int kSaves = 32; // ticks a snapshot may be behind and still be reconciled (about 1 s)
 +    std::array<std::unique_ptr<engine::SavedWorld>, kSaves> mSaves; // by tick % kSaves
 +    std::bitset<kSaves> mStale; // by mSaves' index: a resimulation went past its tick without saving it
++    // How far a reconcile's saves reach: the next snapshot restores its tick's save, the one after the last as a rule, a
++    // few on when snapshots come in bunches or are lost. Beyond the reach the live tick's save is left (stale: from
++    // before the corrections since), so the reach is the widest gap between reconciled snapshots lately, up to kMax
++    class SaveReach
++    {
++    public:
++        SaveReach()
++        {
++            mGaps.fill(kMax);
++        }
++        void Note(uint32_t gap) // between a snapshot reconciled and the one taken before
++        {
++            mGaps[mNext] = (uint8_t)std::min<uint32_t>(gap, kMax);
++            mNext = (mNext + 1) % kKeep;
++        }
++        uint32_t Ticks() const
++        {
++            return std::max<uint32_t>(1, *std::max_element(mGaps.begin(), mGaps.end()));
++        }
++
++    private:
++        static const int kKeep = 64; // gaps: about 2 s
++        static const uint8_t kMax = 4; // saves a resimulation makes at most (and until gaps are seen)
++        std::array<uint8_t, kKeep> mGaps;
++        int mNext = 0;
++    };
++    SaveReach mSaveReach;
      TickRecord mHist[kRing];
 -    std::vector<uint32_t> mRemote; // other players' last inputs, from snapshots
 -    std::vector<uint32_t> mRemoteSeen; // and as the newest snapshot had them
@@ -198,7 +226,7 @@
      ForwardedInputs mForwarded[kRing]; // the other players' controls after each snapshot's tick (its header's)
      ForwardedInputs mKnown; // those of the snapshot the game took last, for the ticks after <mKnownTick>
      uint32_t mKnownTick = 0;
-@@ -223,15 +270,18 @@
+@@ -223,15 +298,18 @@
          uint32_t fromTick = 0, snapshots = 0, reconciles = 0, resimTicks = 0;
      };
      LinkStats mLink;
@@ -224,7 +252,7 @@
      std::string mScr; // the map's script (a rejoin must find the same)
      uint32_t mSession = 0; // the server's run (a rejoin must find the same: a restarted server has another game)
      uint32_t mToken = 0; // our slot's (the welcome's): a rejoin's hello shows it to have the slot back as it was
-@@ -241,12 +291,10 @@
+@@ -241,12 +319,10 @@
      int mMarks = 0; // mark key presses (F12 or the key under Esc) (ChooseInput)
      engine::Round mRound; // the last one announced
      int mGeneration = 0; // engine::GameGeneration's, of the game running
@@ -239,7 +267,7 @@
      std::vector<std::string> mMaps; // what a map vote chooses from (the welcome's)
      std::vector<std::string> mMapTitles; // their names as players know them (MapTitle)
      std::vector<int> mMapPlayers; // the players each is made for (MapOwnPlayers), shown with it
-@@ -255,7 +303,7 @@
+@@ -255,7 +331,7 @@
      {
          int slot, frags, deaths, tag, points, money; // tag: the seconds "it" in a tag game
      };
@@ -248,7 +276,7 @@
      bool mWasChatting = false;
      uint32_t mChatTick = 0; // the snapshot KeepChatLines last looked at
      uint32_t mChatting = 0; // bit per player: typing a line in that snapshot
-@@ -263,8 +311,8 @@
+@@ -263,8 +339,8 @@
      uint32_t mMapCursor = 0; // the results' map under the cursor (0-based): Enter, or a gamepad's A, chooses it
      std::string mLeftWhy;
      uint32_t mMenuKeyFrame = 0, mMenuKey = 0; // the pause menu's last key and its frame (held: once)

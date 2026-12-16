@@ -85,7 +85,7 @@ static const reg2client::LayoutTable kReg2Layouts = {
     .PublicTransport = {.size = (uint32_t)sizeof(PublicTransport), .mStations = (uint32_t)offsetof(PublicTransport, mStations), .mTrainArray = (uint32_t)offsetof(PublicTransport, mTrainArray)},
     .RollingDigitCounter = {.size = (uint32_t)sizeof(RollingDigitCounter), .mValue = (uint32_t)offsetof(RollingDigitCounter, mValue)},
     .STexture = {.size = (uint32_t)sizeof(STexture)},
-    .ScriptManager = {.size = (uint32_t)sizeof(ScriptManager)},
+    .ScriptManager = {.size = (uint32_t)sizeof(ScriptManager), .mMissionScriptData = (uint32_t)offsetof(ScriptManager, mMissionScriptData), .mMissionStartCmd = (uint32_t)offsetof(ScriptManager, mMissionStartCmd)},
     .ScriptThread = {.size = (uint32_t)sizeof(ScriptThread), .mpNext = (uint32_t)offsetof(ScriptThread, mpNext), .mNextCmd = (uint32_t)offsetof(ScriptThread, mNextCmd), .mStopped = (uint32_t)offsetof(ScriptThread, mStopped), .mInLevelStart = (uint32_t)offsetof(ScriptThread, mInLevelStart)},
     .ScriptThreadPool = {.size = (uint32_t)sizeof(ScriptThreadPool), .mPool = (uint32_t)offsetof(ScriptThreadPool, mPool)},
     .SoundPosEntry = {.size = (uint32_t)sizeof(SoundPosEntry)},

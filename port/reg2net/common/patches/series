@@ -51,6 +51,9 @@ common-engine-world.cpp.patch
 common-engine-world.hpp.patch
 common-maps.cpp.patch
 common-maps.hpp.patch
+common-netcode.md.patch
+common-session-env.cpp.patch
+common-session-env.hpp.patch
 common-session-recording.cpp.patch
 common-session-recording.hpp.patch
 common-session-scoreboard.cpp.patch

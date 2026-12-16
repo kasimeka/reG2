@@ -1,15 +1,18 @@
 --- a/common/net/engine/world.cpp
 +++ b/common/net/engine/world.cpp
-@@ -1,6 +1,8 @@
+@@ -1,7 +1,11 @@
  // port/net (port/docs/netcode.md, "Code layout"): the rollback set, see world.hpp.
  #include "world.hpp"
  #include "internal.hpp"
 +#include <algorithm>
 +#include <array>
++#include <optional>
  #include <string.h>
++#include "../core/fixed.hpp"
  #include "reg2client/game.hpp"
  #include "reg2client/host.hpp"
-@@ -48,28 +50,27 @@
+ #include "reg2client/rand/state.hpp"
+@@ -48,28 +52,45 @@
                                 0x6FEDDC, 0x6FF53C, 0x703814, 0x7041A8, 0x704274, 0x7043D4, 0x7043F0, 0x704410,
                                 0x704418, 0x6F8070};
  
@@ -41,19 +44,53 @@
  bool FrameLoop(unsigned og)
  {
 -    for (size_t i = 0; i < sizeof(kFrameLoop) / sizeof(kFrameLoop[0]); i++)
--    {
++    static const auto sSorted = Sorted(kFrameLoop);
++    return std::binary_search(sSorted.begin(), sSorted.end(), og);
++}
++
++// The part of a global's pointee only a new game writes, before the set is taken: left out of the set. The script
++// manager's preloaded mission scripts (mMissionScriptData, mMissionBasePointers: ScriptManager's constructor and
++// LoadSubScripts write them, LoadMissionScript copies from them), 715 KB of the 3.4 MB of every save and restore
++struct Span
++{
++    size_t from, to;
++};
++
++std::optional<Span> LoadedOnly(unsigned og)
++{
++    const unsigned kScriptManager = 0x6F8060;
++    if (og != kScriptManager)
+     {
 -        if (kFrameLoop[i] == og)
 -        {
 -            return true;
 -        }
--    }
++        return std::nullopt;
+     }
 -    return false;
-+    static const auto sSorted = Sorted(kFrameLoop);
-+    return std::binary_search(sSorted.begin(), sSorted.end(), og);
++    return Span{Layouts().ScriptManager.mMissionScriptData, Layouts().ScriptManager.mMissionStartCmd};
  }
  } // namespace
  
-@@ -111,6 +112,13 @@
+@@ -92,8 +113,16 @@
+         {
+             unsigned char* p;
+             memcpy(&p, g.mVar, sizeof(p));
+-            if (p)
++            const std::optional<Span> out = LoadedOnly(g.mOgAddr);
++            if (p && out)
+             {
++                NET_CHECK(out->from < out->to && out->to <= g.mPointeeSize, "a loaded-only span within its pointee");
++                Block before = {p, out->from, g.mName}, after = {p + out->to, g.mPointeeSize - out->to, g.mName};
++                blocks.push_back(before);
++                blocks.push_back(after);
++            }
++            else if (p)
++            {
+                 Block pb = {p, g.mPointeeSize, g.mName};
+                 blocks.push_back(pb);
+             }
+@@ -111,6 +140,13 @@
  std::vector<net::engine::Block> net::engine::WorldBlocks()
  {
      std::vector<Block> blocks;
@@ -67,7 +104,7 @@
      // A function's static registers when the function first runs (port/src/port_globals.hpp): those registered after the
      // first set was taken go last, so a world saved before one came is the start of the set after it (RestoreWorld)
      static const size_t sEarly = RegisteredGlobals();
-@@ -160,7 +168,6 @@
+@@ -160,7 +196,6 @@
      SoundPool_Memory(&sound.addr, &sound.size);
      blocks.push_back(sound);
      AddGlobals(blocks, sEarly, RegisteredGlobals());

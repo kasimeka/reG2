@@ -5278,6 +5278,8 @@ struct STextureOps
 struct ScriptManagerLayout
 {
     uint32_t size;
+    uint32_t mMissionScriptData;
+    uint32_t mMissionStartCmd;
 };
 
 struct ScriptManagerOps
