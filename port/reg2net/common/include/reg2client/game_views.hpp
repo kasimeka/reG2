@@ -15,7 +15,7 @@ namespace reg2client
 struct ArrowTraceView
 {
     void* self;
-    explicit ArrowTraceView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ArrowTraceView(void* p) : self(p)
     {
     }
     ArrowTraceView* operator->()
@@ -39,7 +39,7 @@ struct ArrowTraceView
 struct AttachedSpriteView
 {
     void* self;
-    explicit AttachedSpriteView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit AttachedSpriteView(void* p) : self(p)
     {
     }
     AttachedSpriteView* operator->()
@@ -66,7 +66,7 @@ struct AttachedSpriteView
 struct AudioEntityView
 {
     void* self;
-    explicit AudioEntityView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit AudioEntityView(void* p) : self(p)
     {
     }
     AudioEntityView* operator->()
@@ -90,7 +90,7 @@ struct AudioEntityView
 struct CameraView
 {
     void* self;
-    explicit CameraView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CameraView(void* p) : self(p)
     {
     }
     CameraView* operator->()
@@ -156,7 +156,7 @@ struct CameraView
 struct SpriteListView
 {
     void* self;
-    explicit SpriteListView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit SpriteListView(void* p) : self(p)
     {
     }
     SpriteListView* operator->()
@@ -195,7 +195,7 @@ struct SpriteListView
 struct Ped_ListView
 {
     void* self;
-    explicit Ped_ListView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Ped_ListView(void* p) : self(p)
     {
     }
     Ped_ListView* operator->()
@@ -222,7 +222,7 @@ struct Ped_ListView
 struct CarView
 {
     void* self;
-    explicit CarView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarView(void* p) : self(p)
     {
     }
     CarView* operator->()
@@ -388,7 +388,7 @@ struct CarView
 struct CarAIView
 {
     void* self;
-    explicit CarAIView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarAIView(void* p) : self(p)
     {
     }
     CarAIView* operator->()
@@ -445,7 +445,7 @@ struct CarAIView
 struct CarAIPoolView
 {
     void* self;
-    explicit CarAIPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarAIPoolView(void* p) : self(p)
     {
     }
     CarAIPoolView* operator->()
@@ -471,7 +471,7 @@ struct CarAIPoolView
 struct CarChaseTaskView
 {
     void* self;
-    explicit CarChaseTaskView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarChaseTaskView(void* p) : self(p)
     {
     }
     CarChaseTaskView* operator->()
@@ -495,7 +495,7 @@ struct CarChaseTaskView
 struct CarChaseTaskTableView
 {
     void* self;
-    explicit CarChaseTaskTableView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarChaseTaskTableView(void* p) : self(p)
     {
     }
     CarChaseTaskTableView* operator->()
@@ -526,7 +526,7 @@ struct CarChaseTaskTableView
 struct CarManagerView
 {
     void* self;
-    explicit CarManagerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarManagerView(void* p) : self(p)
     {
     }
     CarManagerView* operator->()
@@ -563,7 +563,7 @@ struct CarManagerView
 struct CarPhysicsView
 {
     void* self;
-    explicit CarPhysicsView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarPhysicsView(void* p) : self(p)
     {
     }
     CarPhysicsView* operator->()
@@ -633,7 +633,7 @@ struct CarPhysicsView
 struct Pool_Car_306View
 {
     void* self;
-    explicit Pool_Car_306View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Pool_Car_306View(void* p) : self(p)
     {
     }
     Pool_Car_306View* operator->()
@@ -675,7 +675,7 @@ struct Pool_Car_306View
 struct CarPoolView
 {
     void* self;
-    explicit CarPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CarPoolView(void* p) : self(p)
     {
     }
     CarPoolView* operator->()
@@ -698,7 +698,7 @@ struct CarPoolView
 struct SpriteList_4_dtorView : SpriteListView
 {
     void* self;
-    explicit SpriteList_4_dtorView(void* p) : SpriteListView(p), self(p)
+    REG2CLIENT_VIEW_INLINE explicit SpriteList_4_dtorView(void* p) : SpriteListView(p), self(p)
     {
     }
     SpriteList_4_dtorView* operator->()
@@ -720,7 +720,7 @@ struct SpriteList_4_dtorView : SpriteListView
 struct CharView
 {
     void* self;
-    explicit CharView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CharView(void* p) : self(p)
     {
     }
     CharView* operator->()
@@ -789,7 +789,7 @@ struct CharView
 struct PoolBasic_Char_400View
 {
     void* self;
-    explicit PoolBasic_Char_400View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_Char_400View(void* p) : self(p)
     {
     }
     PoolBasic_Char_400View* operator->()
@@ -817,7 +817,7 @@ struct PoolBasic_Char_400View
 struct CharPoolView
 {
     void* self;
-    explicit CharPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CharPoolView(void* p) : self(p)
     {
     }
     CharPoolView* operator->()
@@ -844,7 +844,7 @@ struct CharPoolView
 struct CollisionSoundQueueView
 {
     void* self;
-    explicit CollisionSoundQueueView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CollisionSoundQueueView(void* p) : self(p)
     {
     }
     CollisionSoundQueueView* operator->()
@@ -875,7 +875,7 @@ struct CollisionSoundQueueView
 struct CrimeReportQueueView
 {
     void* self;
-    explicit CrimeReportQueueView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit CrimeReportQueueView(void* p) : self(p)
     {
     }
     CrimeReportQueueView* operator->()
@@ -899,7 +899,7 @@ struct CrimeReportQueueView
 struct DoorView
 {
     void* self;
-    explicit DoorView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit DoorView(void* p) : self(p)
     {
     }
     DoorView* operator->()
@@ -923,7 +923,7 @@ struct DoorView
 struct DoorDataView
 {
     void* self;
-    explicit DoorDataView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit DoorDataView(void* p) : self(p)
     {
     }
     DoorDataView* operator->()
@@ -948,7 +948,7 @@ struct DoorDataView
 struct DoorPoolView
 {
     void* self;
-    explicit DoorPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit DoorPoolView(void* p) : self(p)
     {
     }
     DoorPoolView* operator->()
@@ -972,7 +972,7 @@ struct DoorPoolView
 struct ExplosionView
 {
     void* self;
-    explicit ExplosionView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ExplosionView(void* p) : self(p)
     {
     }
     ExplosionView* operator->()
@@ -1002,7 +1002,7 @@ struct ExplosionView
 struct ExplosionPoolView
 {
     void* self;
-    explicit ExplosionPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ExplosionPoolView(void* p) : self(p)
     {
     }
     ExplosionPoolView* operator->()
@@ -1026,7 +1026,7 @@ struct ExplosionPoolView
 struct ExplosionPool_3D4View
 {
     void* self;
-    explicit ExplosionPool_3D4View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ExplosionPool_3D4View(void* p) : self(p)
     {
     }
     ExplosionPool_3D4View* operator->()
@@ -1050,7 +1050,7 @@ struct ExplosionPool_3D4View
 struct FrontendView
 {
     void* self;
-    explicit FrontendView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit FrontendView(void* p) : self(p)
     {
     }
     FrontendView* operator->()
@@ -1076,7 +1076,7 @@ struct FrontendView
 struct GameView
 {
     void* self;
-    explicit GameView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit GameView(void* p) : self(p)
     {
     }
     GameView* operator->()
@@ -1140,7 +1140,7 @@ struct GameView
 struct GameSessionView
 {
     void* self;
-    explicit GameSessionView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit GameSessionView(void* p) : self(p)
     {
     }
     GameSessionView* operator->()
@@ -1188,7 +1188,7 @@ struct GameSessionView
 struct GangView
 {
     void* self;
-    explicit GangView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit GangView(void* p) : self(p)
     {
     }
     GangView* operator->()
@@ -1210,7 +1210,7 @@ struct GangView
 struct GangPoolView
 {
     void* self;
-    explicit GangPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit GangPoolView(void* p) : self(p)
     {
     }
     GangPoolView* operator->()
@@ -1233,7 +1233,7 @@ struct GangPoolView
 struct GridCellView
 {
     void* self;
-    explicit GridCellView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit GridCellView(void* p) : self(p)
     {
     }
     GridCellView* operator->()
@@ -1258,7 +1258,7 @@ struct GridCellView
 struct PoolBasic_GridCell_6000View
 {
     void* self;
-    explicit PoolBasic_GridCell_6000View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_GridCell_6000View(void* p) : self(p)
     {
     }
     PoolBasic_GridCell_6000View* operator->()
@@ -1286,7 +1286,7 @@ struct PoolBasic_GridCell_6000View
 struct GridCell_PoolView : PoolBasic_GridCell_6000View
 {
     void* self;
-    explicit GridCell_PoolView(void* p) : PoolBasic_GridCell_6000View(p), self(p)
+    REG2CLIENT_VIEW_INLINE explicit GridCell_PoolView(void* p) : PoolBasic_GridCell_6000View(p), self(p)
     {
     }
     GridCell_PoolView* operator->()
@@ -1308,7 +1308,7 @@ struct GridCell_PoolView : PoolBasic_GridCell_6000View
 struct GridSpriteLinkView
 {
     void* self;
-    explicit GridSpriteLinkView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit GridSpriteLinkView(void* p) : self(p)
     {
     }
     GridSpriteLinkView* operator->()
@@ -1332,7 +1332,7 @@ struct GridSpriteLinkView
 struct PoolBasic_GridSpriteLink_4096View
 {
     void* self;
-    explicit PoolBasic_GridSpriteLink_4096View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_GridSpriteLink_4096View(void* p) : self(p)
     {
     }
     PoolBasic_GridSpriteLink_4096View* operator->()
@@ -1360,7 +1360,7 @@ struct PoolBasic_GridSpriteLink_4096View
 struct GridSpriteLink_PoolView : PoolBasic_GridSpriteLink_4096View
 {
     void* self;
-    explicit GridSpriteLink_PoolView(void* p) : PoolBasic_GridSpriteLink_4096View(p), self(p)
+    REG2CLIENT_VIEW_INLINE explicit GridSpriteLink_PoolView(void* p) : PoolBasic_GridSpriteLink_4096View(p), self(p)
     {
     }
     GridSpriteLink_PoolView* operator->()
@@ -1382,7 +1382,7 @@ struct GridSpriteLink_PoolView : PoolBasic_GridSpriteLink_4096View
 struct Hud_ArrowGangInfoView
 {
     void* self;
-    explicit Hud_ArrowGangInfoView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Hud_ArrowGangInfoView(void* p) : self(p)
     {
     }
     Hud_ArrowGangInfoView* operator->()
@@ -1405,7 +1405,7 @@ struct Hud_ArrowGangInfoView
 struct Hud_ArrowTargetsView
 {
     void* self;
-    explicit Hud_ArrowTargetsView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Hud_ArrowTargetsView(void* p) : self(p)
     {
     }
     Hud_ArrowTargetsView* operator->()
@@ -1430,7 +1430,7 @@ struct Hud_ArrowTargetsView
 struct Hud_ArrowView
 {
     void* self;
-    explicit Hud_ArrowView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Hud_ArrowView(void* p) : self(p)
     {
     }
     Hud_ArrowView* operator->()
@@ -1457,7 +1457,7 @@ struct Hud_ArrowView
 struct Hud_Arrow_7C_ArrayView
 {
     void* self;
-    explicit Hud_Arrow_7C_ArrayView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Hud_Arrow_7C_ArrayView(void* p) : self(p)
     {
     }
     Hud_Arrow_7C_ArrayView* operator->()
@@ -1484,7 +1484,7 @@ struct Hud_Arrow_7C_ArrayView
 struct Hud_MpMessageView
 {
     void* self;
-    explicit Hud_MpMessageView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Hud_MpMessageView(void* p) : self(p)
     {
     }
     Hud_MpMessageView* operator->()
@@ -1510,7 +1510,7 @@ struct Hud_MpMessageView
 struct HudView
 {
     void* self;
-    explicit HudView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit HudView(void* p) : self(p)
     {
     }
     HudView* operator->()
@@ -1534,7 +1534,7 @@ struct HudView
 struct LightView
 {
     void* self;
-    explicit LightView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit LightView(void* p) : self(p)
     {
     }
     LightView* operator->()
@@ -1556,7 +1556,7 @@ struct LightView
 struct MapRendererView
 {
     void* self;
-    explicit MapRendererView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit MapRendererView(void* p) : self(p)
     {
     }
     MapRendererView* operator->()
@@ -1581,7 +1581,7 @@ struct MapRendererView
 struct Map_0x370View
 {
     void* self;
-    explicit Map_0x370View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Map_0x370View(void* p) : self(p)
     {
     }
     Map_0x370View* operator->()
@@ -1641,7 +1641,7 @@ struct Map_0x370View
 struct Network_Game_SessionView
 {
     void* self;
-    explicit Network_Game_SessionView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Network_Game_SessionView(void* p) : self(p)
     {
     }
     Network_Game_SessionView* operator->()
@@ -1664,7 +1664,7 @@ struct Network_Game_SessionView
 struct NetPlayView
 {
     void* self;
-    explicit NetPlayView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit NetPlayView(void* p) : self(p)
     {
     }
     NetPlayView* operator->()
@@ -1694,7 +1694,7 @@ struct NetPlayView
 struct NetworkGameSettingsView
 {
     void* self;
-    explicit NetworkGameSettingsView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit NetworkGameSettingsView(void* p) : self(p)
     {
     }
     NetworkGameSettingsView* operator->()
@@ -1721,7 +1721,7 @@ struct NetworkGameSettingsView
 struct Network_PlayerInputsView
 {
     void* self;
-    explicit Network_PlayerInputsView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Network_PlayerInputsView(void* p) : self(p)
     {
     }
     Network_PlayerInputsView* operator->()
@@ -1744,7 +1744,7 @@ struct Network_PlayerInputsView
 struct Object_TAnyView
 {
     void* self;
-    explicit Object_TAnyView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Object_TAnyView(void* p) : self(p)
     {
     }
     Object_TAnyView* operator->()
@@ -1768,7 +1768,7 @@ struct Object_TAnyView
 struct ObjectView
 {
     void* self;
-    explicit ObjectView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ObjectView(void* p) : self(p)
     {
     }
     ObjectView* operator->()
@@ -1839,7 +1839,7 @@ struct ObjectView
 struct ObjectDefinitionView
 {
     void* self;
-    explicit ObjectDefinitionView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ObjectDefinitionView(void* p) : self(p)
     {
     }
     ObjectDefinitionView* operator->()
@@ -1863,7 +1863,7 @@ struct ObjectDefinitionView
 struct ObjectDefinitionsView
 {
     void* self;
-    explicit ObjectDefinitionsView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ObjectDefinitionsView(void* p) : self(p)
     {
     }
     ObjectDefinitionsView* operator->()
@@ -1890,7 +1890,7 @@ struct ObjectDefinitionsView
 struct Object_3CView
 {
     void* self;
-    explicit Object_3CView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Object_3CView(void* p) : self(p)
     {
     }
     Object_3CView* operator->()
@@ -1924,7 +1924,7 @@ struct Object_3CView
 struct PoolBasic_Object_3C_385View
 {
     void* self;
-    explicit PoolBasic_Object_3C_385View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_Object_3C_385View(void* p) : self(p)
     {
     }
     PoolBasic_Object_3C_385View* operator->()
@@ -1952,7 +1952,7 @@ struct PoolBasic_Object_3C_385View
 struct Object_3C_PoolView : PoolBasic_Object_3C_385View
 {
     void* self;
-    explicit Object_3C_PoolView(void* p) : PoolBasic_Object_3C_385View(p), self(p)
+    REG2CLIENT_VIEW_INLINE explicit Object_3C_PoolView(void* p) : PoolBasic_Object_3C_385View(p), self(p)
     {
     }
     Object_3C_PoolView* operator->()
@@ -1974,7 +1974,7 @@ struct Object_3C_PoolView : PoolBasic_Object_3C_385View
 struct Object_5CView
 {
     void* self;
-    explicit Object_5CView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Object_5CView(void* p) : self(p)
     {
     }
     Object_5CView* operator->()
@@ -2016,7 +2016,7 @@ struct Object_5CView
 struct Object_8View
 {
     void* self;
-    explicit Object_8View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Object_8View(void* p) : self(p)
     {
     }
     Object_8View* operator->()
@@ -2040,7 +2040,7 @@ struct Object_8View
 struct PoolBasic_Object_8_1101View
 {
     void* self;
-    explicit PoolBasic_Object_8_1101View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_Object_8_1101View(void* p) : self(p)
     {
     }
     PoolBasic_Object_8_1101View* operator->()
@@ -2068,7 +2068,7 @@ struct PoolBasic_Object_8_1101View
 struct Object_8_PoolView : PoolBasic_Object_8_1101View
 {
     void* self;
-    explicit Object_8_PoolView(void* p) : PoolBasic_Object_8_1101View(p), self(p)
+    REG2CLIENT_VIEW_INLINE explicit Object_8_PoolView(void* p) : PoolBasic_Object_8_1101View(p), self(p)
     {
     }
     Object_8_PoolView* operator->()
@@ -2090,7 +2090,7 @@ struct Object_8_PoolView : PoolBasic_Object_8_1101View
 struct ParticleManagerView
 {
     void* self;
-    explicit ParticleManagerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ParticleManagerView(void* p) : self(p)
     {
     }
     ParticleManagerView* operator->()
@@ -2116,7 +2116,7 @@ struct ParticleManagerView
 struct Particle_4CView
 {
     void* self;
-    explicit Particle_4CView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Particle_4CView(void* p) : self(p)
     {
     }
     Particle_4CView* operator->()
@@ -2141,7 +2141,7 @@ struct Particle_4CView
 struct PedView
 {
     void* self;
-    explicit PedView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PedView(void* p) : self(p)
     {
     }
     PedView* operator->()
@@ -2449,7 +2449,7 @@ struct PedView
 struct PedGroupView
 {
     void* self;
-    explicit PedGroupView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PedGroupView(void* p) : self(p)
     {
     }
     PedGroupView* operator->()
@@ -2492,7 +2492,7 @@ struct PedGroupView
 struct PedListNodeView
 {
     void* self;
-    explicit PedListNodeView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PedListNodeView(void* p) : self(p)
     {
     }
     PedListNodeView* operator->()
@@ -2516,7 +2516,7 @@ struct PedListNodeView
 struct PedManagerView
 {
     void* self;
-    explicit PedManagerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PedManagerView(void* p) : self(p)
     {
     }
     PedManagerView* operator->()
@@ -2551,7 +2551,7 @@ struct PedManagerView
 struct Pool_Ped_200View
 {
     void* self;
-    explicit Pool_Ped_200View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Pool_Ped_200View(void* p) : self(p)
     {
     }
     Pool_Ped_200View* operator->()
@@ -2593,7 +2593,7 @@ struct Pool_Ped_200View
 struct PedPoolView
 {
     void* self;
-    explicit PedPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PedPoolView(void* p) : self(p)
     {
     }
     PedPoolView* operator->()
@@ -2616,7 +2616,7 @@ struct PedPoolView
 struct PedRefTableView
 {
     void* self;
-    explicit PedRefTableView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PedRefTableView(void* p) : self(p)
     {
     }
     PedRefTableView* operator->()
@@ -2646,7 +2646,7 @@ struct PedRefTableView
 struct RollingDigitCounterView
 {
     void* self;
-    explicit RollingDigitCounterView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit RollingDigitCounterView(void* p) : self(p)
     {
     }
     RollingDigitCounterView* operator->()
@@ -2677,7 +2677,7 @@ struct RollingDigitCounterView
 struct PlayerScoreTrackerView
 {
     void* self;
-    explicit PlayerScoreTrackerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PlayerScoreTrackerView(void* p) : self(p)
     {
     }
     PlayerScoreTrackerView* operator->()
@@ -2706,7 +2706,7 @@ struct PlayerScoreTrackerView
 struct PlayerView
 {
     void* self;
-    explicit PlayerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PlayerView(void* p) : self(p)
     {
     }
     PlayerView* operator->()
@@ -2835,7 +2835,7 @@ struct PlayerView
 struct PolicePursuitTargetView
 {
     void* self;
-    explicit PolicePursuitTargetView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PolicePursuitTargetView(void* p) : self(p)
     {
     }
     PolicePursuitTargetView* operator->()
@@ -2863,7 +2863,7 @@ struct PolicePursuitTargetView
 struct PoliceView
 {
     void* self;
-    explicit PoliceView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoliceView(void* p) : self(p)
     {
     }
     PoliceView* operator->()
@@ -2891,7 +2891,7 @@ struct PoliceView
 struct Pool_Object_3825View
 {
     void* self;
-    explicit Pool_Object_3825View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Pool_Object_3825View(void* p) : self(p)
     {
     }
     Pool_Object_3825View* operator->()
@@ -2933,7 +2933,7 @@ struct Pool_Object_3825View
 struct Pool_Particle_4C_500View
 {
     void* self;
-    explicit Pool_Particle_4C_500View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Pool_Particle_4C_500View(void* p) : self(p)
     {
     }
     Pool_Particle_4C_500View* operator->()
@@ -2975,7 +2975,7 @@ struct Pool_Particle_4C_500View
 struct ScriptThreadView
 {
     void* self;
-    explicit ScriptThreadView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ScriptThreadView(void* p) : self(p)
     {
     }
     ScriptThreadView* operator->()
@@ -3001,7 +3001,7 @@ struct ScriptThreadView
 struct Pool_ScriptThread_8View
 {
     void* self;
-    explicit Pool_ScriptThread_8View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Pool_ScriptThread_8View(void* p) : self(p)
     {
     }
     Pool_ScriptThread_8View* operator->()
@@ -3043,7 +3043,7 @@ struct Pool_ScriptThread_8View
 struct WeaponView
 {
     void* self;
-    explicit WeaponView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit WeaponView(void* p) : self(p)
     {
     }
     WeaponView* operator->()
@@ -3080,7 +3080,7 @@ struct WeaponView
 struct Pool_Weapon_255View
 {
     void* self;
-    explicit Pool_Weapon_255View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit Pool_Weapon_255View(void* p) : self(p)
     {
     }
     Pool_Weapon_255View* operator->()
@@ -3122,7 +3122,7 @@ struct Pool_Weapon_255View
 struct SpriteView
 {
     void* self;
-    explicit SpriteView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit SpriteView(void* p) : self(p)
     {
     }
     SpriteView* operator->()
@@ -3214,7 +3214,7 @@ struct SpriteView
 struct PoolBasic_Sprite_5031View
 {
     void* self;
-    explicit PoolBasic_Sprite_5031View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_Sprite_5031View(void* p) : self(p)
     {
     }
     PoolBasic_Sprite_5031View* operator->()
@@ -3242,7 +3242,7 @@ struct PoolBasic_Sprite_5031View
 struct SpriteShapeView
 {
     void* self;
-    explicit SpriteShapeView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit SpriteShapeView(void* p) : self(p)
     {
     }
     SpriteShapeView* operator->()
@@ -3265,7 +3265,7 @@ struct SpriteShapeView
 struct PoolBasic_SpriteShape_5031View
 {
     void* self;
-    explicit PoolBasic_SpriteShape_5031View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_SpriteShape_5031View(void* p) : self(p)
     {
     }
     PoolBasic_SpriteShape_5031View* operator->()
@@ -3293,7 +3293,7 @@ struct PoolBasic_SpriteShape_5031View
 struct TrailerView
 {
     void* self;
-    explicit TrailerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TrailerView(void* p) : self(p)
     {
     }
     TrailerView* operator->()
@@ -3318,7 +3318,7 @@ struct TrailerView
 struct PoolBasic_Trailer_10View
 {
     void* self;
-    explicit PoolBasic_Trailer_10View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PoolBasic_Trailer_10View(void* p) : self(p)
     {
     }
     PoolBasic_Trailer_10View* operator->()
@@ -3346,7 +3346,7 @@ struct PoolBasic_Trailer_10View
 struct TrainStationView
 {
     void* self;
-    explicit TrainStationView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TrainStationView(void* p) : self(p)
     {
     }
     TrainStationView* operator->()
@@ -3372,7 +3372,7 @@ struct TrainStationView
 struct TrainView
 {
     void* self;
-    explicit TrainView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TrainView(void* p) : self(p)
     {
     }
     TrainView* operator->()
@@ -3414,7 +3414,7 @@ struct TrainView
 struct PublicTransportView
 {
     void* self;
-    explicit PublicTransportView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit PublicTransportView(void* p) : self(p)
     {
     }
     PublicTransportView* operator->()
@@ -3446,7 +3446,7 @@ struct PublicTransportView
 struct STextureView
 {
     void* self;
-    explicit STextureView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit STextureView(void* p) : self(p)
     {
     }
     STextureView* operator->()
@@ -3468,7 +3468,7 @@ struct STextureView
 struct ScriptManagerView
 {
     void* self;
-    explicit ScriptManagerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ScriptManagerView(void* p) : self(p)
     {
     }
     ScriptManagerView* operator->()
@@ -3494,7 +3494,7 @@ struct ScriptManagerView
 struct ScriptThreadPoolView
 {
     void* self;
-    explicit ScriptThreadPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit ScriptThreadPoolView(void* p) : self(p)
     {
     }
     ScriptThreadPoolView* operator->()
@@ -3517,7 +3517,7 @@ struct ScriptThreadPoolView
 struct SoundPosEntryView
 {
     void* self;
-    explicit SoundPosEntryView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit SoundPosEntryView(void* p) : self(p)
     {
     }
     SoundPosEntryView* operator->()
@@ -3539,7 +3539,7 @@ struct SoundPosEntryView
 struct SpriteGridView
 {
     void* self;
-    explicit SpriteGridView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit SpriteGridView(void* p) : self(p)
     {
     }
     SpriteGridView* operator->()
@@ -3581,7 +3581,7 @@ struct SpriteGridView
 struct SpritePoolView
 {
     void* self;
-    explicit SpritePoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit SpritePoolView(void* p) : self(p)
     {
     }
     SpritePoolView* operator->()
@@ -3604,7 +3604,7 @@ struct SpritePoolView
 struct SpriteShapePoolView
 {
     void* self;
-    explicit SpriteShapePoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit SpriteShapePoolView(void* p) : self(p)
     {
     }
     SpriteShapePoolView* operator->()
@@ -3631,7 +3631,7 @@ struct SpriteShapePoolView
 struct TagGameView
 {
     void* self;
-    explicit TagGameView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TagGameView(void* p) : self(p)
     {
     }
     TagGameView* operator->()
@@ -3672,7 +3672,7 @@ struct TagGameView
 struct TextTableView
 {
     void* self;
-    explicit TextTableView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TextTableView(void* p) : self(p)
     {
     }
     TextTableView* operator->()
@@ -3698,7 +3698,7 @@ struct TextTableView
 struct TrafficLightView
 {
     void* self;
-    explicit TrafficLightView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TrafficLightView(void* p) : self(p)
     {
     }
     TrafficLightView* operator->()
@@ -3724,7 +3724,7 @@ struct TrafficLightView
 struct TrafficLightsView
 {
     void* self;
-    explicit TrafficLightsView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TrafficLightsView(void* p) : self(p)
     {
     }
     TrafficLightsView* operator->()
@@ -3750,7 +3750,7 @@ struct TrafficLightsView
 struct TrailerPoolView
 {
     void* self;
-    explicit TrailerPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit TrailerPoolView(void* p) : self(p)
     {
     }
     TrailerPoolView* operator->()
@@ -3773,7 +3773,7 @@ struct TrailerPoolView
 struct WeaponManagerView
 {
     void* self;
-    explicit WeaponManagerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit WeaponManagerView(void* p) : self(p)
     {
     }
     WeaponManagerView* operator->()
@@ -3803,7 +3803,7 @@ struct WeaponManagerView
 struct WeaponPoolView
 {
     void* self;
-    explicit WeaponPoolView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit WeaponPoolView(void* p) : self(p)
     {
     }
     WeaponPoolView* operator->()
@@ -3826,7 +3826,7 @@ struct WeaponPoolView
 struct cSampleManagerView
 {
     void* self;
-    explicit cSampleManagerView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit cSampleManagerView(void* p) : self(p)
     {
     }
     cSampleManagerView* operator->()
@@ -3856,7 +3856,7 @@ struct cSampleManagerView
 struct gmp_zone_listView
 {
     void* self;
-    explicit gmp_zone_listView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit gmp_zone_listView(void* p) : self(p)
     {
     }
     gmp_zone_listView* operator->()
@@ -3879,7 +3879,7 @@ struct gmp_zone_listView
 struct gtx_0x106CView
 {
     void* self;
-    explicit gtx_0x106CView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit gtx_0x106CView(void* p) : self(p)
     {
     }
     gtx_0x106CView* operator->()
@@ -3921,7 +3921,7 @@ struct gtx_0x106CView
 struct rngView
 {
     void* self;
-    explicit rngView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit rngView(void* p) : self(p)
     {
     }
     rngView* operator->()
@@ -3948,7 +3948,7 @@ struct rngView
 struct root_soundView
 {
     void* self;
-    explicit root_soundView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit root_soundView(void* p) : self(p)
     {
     }
     root_soundView* operator->()
@@ -3978,7 +3978,7 @@ struct root_soundView
 struct sound_0x68View
 {
     void* self;
-    explicit sound_0x68View(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit sound_0x68View(void* p) : self(p)
     {
     }
     sound_0x68View* operator->()
@@ -4011,7 +4011,7 @@ struct sound_0x68View
 struct sound_objView
 {
     void* self;
-    explicit sound_objView(void* p) : self(p)
+    REG2CLIENT_VIEW_INLINE explicit sound_objView(void* p) : self(p)
     {
     }
     sound_objView* operator->()

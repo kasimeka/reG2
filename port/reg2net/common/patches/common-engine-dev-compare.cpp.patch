@@ -43,24 +43,110 @@
          auto it = map.find(id);
          return id < (int32_t)kPedIdBase && id < (int32_t)kCarIdBase ? id : it != map.end() ? it->second : -1; // players: the same
      };
-@@ -188,8 +196,18 @@
- // The players and the cars they sit in (and the world): what the user sees corrected, a few entities to capture
+@@ -185,26 +193,26 @@
+ }
+ } // namespace
+ 
+-// The players and the cars they sit in (and the world): what the user sees corrected, a few entities to capture
++// The players and the cars they sit in (and the world): what the user sees corrected, a few entities to capture. As
++// ForEachPair pairs them, without its maps of every replica: a player's two car references are looked up among the
++// replica cars as they come
  bool net::engine::Differs(const Snapshot& snap)
  {
 -    Snapshot players, here;
 -    std::vector<uint32_t> cars;
-+    // The snapshot's world and players, and this game's: at most a world, kMaxPlayers players and a car each, their
-+    // storage made once
-+    const auto make = [] {
++    // This game's world, players and their cars: at most a world, kMaxPlayers players and a car each, its storage made once
++    static Snapshot here = [] {
 +        Snapshot s;
 +        s.entities.reserve(1 + 2 * kMaxPlayers);
 +        return s;
-+    };
-+    static Snapshot players = make(), here = make();
-+    static FixedVector<uint32_t, kMaxPlayers + 1> cars;
-+    players.entities.clear();
++    }();
 +    here.entities.clear();
-+    cars.clear();
++    FixedVector<uint32_t, kMaxPlayers> cars; // the snapshot's players' cars
      for (const EntityState& e : snap.entities)
      {
-         if (e.type == kEntityWorld || e.type == kEntityPlayer)
+-        if (e.type == kEntityWorld || e.type == kEntityPlayer)
++        if (e.type == kEntityPlayer && PlayerCarId(e))
+         {
+-            players.entities.push_back(e);
+-            cars.push_back(e.type == kEntityPlayer ? PlayerCarId(e) : 0);
++            cars.push_back(PlayerCarId(e));
+         }
+     }
+-    for (const EntityState& e : snap.entities)
+-    {
+-        if (e.type == kEntityCar && std::find(cars.begin(), cars.end(), e.id) != cars.end())
+-        {
+-            players.entities.push_back(e);
+-        }
+-    }
+     CaptureWorld(here);
+     for (int i = 0; i < PlayerCount(); i++)
+     {
+@@ -212,24 +220,58 @@
+     }
+     for (uint32_t id : cars)
+     {
+-        if (CarPtr c = id ? ReplicaCar(id) : NULL)
++        if (CarPtr c = ReplicaCar(id))
+         {
+             CaptureCar(c, here);
+         }
+     }
+-    uint64_t missing[8] = {};
++    const auto serverCarRef = [](int32_t ref) -> int32_t {
++        for (const auto& kv : ReplicaCars())
++        {
++            if (CarRef(kv.second) == ref)
++            {
++                return (int32_t)(kv.first - kCarIdBase) + 1;
++            }
++        }
++        return ref ? -1 : 0;
++    };
+     const uint32_t self = (uint32_t)LocalPlayer() + 1;
+-    bool differs = false;
+-    ForEachPair(players, here, [&](const EntityState& s, const EntityState& h, int) {
++    for (const EntityState& s : snap.entities)
++    {
++        const bool car = s.type == kEntityCar && std::find(cars.begin(), cars.end(), s.id) != cars.end();
++        if ((s.type != kEntityWorld && s.type != kEntityPlayer && !car) || EntityAge(s))
++        {
++            continue;
++        }
++        CarPtr c = car ? ReplicaCar(s.id) : NULL;
++        if (car && !c)
++        {
++            continue; // not mapped (yet): nothing to compare
++        }
++        const uint32_t local = car ? kCarIdBase + (uint32_t)c->mCarId : s.id; // the world and players: the same ids
++        const auto found = std::find_if(here.entities.begin(), here.entities.end(), [local](const EntityState& h) { return h.id == local; });
++        if (found == here.entities.end())
++        {
++            return true; // one it has that this game lacks
++        }
++        EntityState h = *found;
++        if (s.type == kEntityPlayer)
++        {
++            h.f[kPlayerCar] = serverCarRef(h.f[kPlayerCar]);
++            h.f[kPlayerTarget] = serverCarRef(h.f[kPlayerTarget]);
++        }
+         const size_t fields = NetSchema().types[s.type].fields.size();
+-        for (size_t f = 0; f < fields && !differs; f++)
++        for (size_t f = 0; f < fields; f++)
+         {
+             // Not what a resimulation changes: the local player's buttons (it runs with its own)
+             const bool kept = s.type == kEntityPlayer && s.id == self && f == kPlayerButtons;
+-            differs = !kept && Predicted(s.type, f) && h.f[f] != s.f[f];
++            if (!kept && Predicted(s.type, f) && h.f[f] != s.f[f])
++            {
++                return true;
++            }
+         }
+-    }, missing, false);
+-    return differs || std::accumulate(missing, missing + 8, (uint64_t)0) != 0; // or one it has that this game lacks
++    }
++    return false;
+ }
+ 
+ namespace

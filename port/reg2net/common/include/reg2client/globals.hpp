@@ -17,7 +17,7 @@ struct GlobalPtr
     {
         return Get();
     }
-    auto operator->() const
+    REG2CLIENT_VIEW_INLINE auto operator->() const
     {
         return Get().operator->();
     }
@@ -39,11 +39,11 @@ struct GlobalObject
     {
         return Get();
     }
-    operator decltype(*Ptr())() const
+    REG2CLIENT_VIEW_INLINE operator decltype(*Ptr())() const
     {
         return *Get();
     }
-    auto operator->() const
+    REG2CLIENT_VIEW_INLINE auto operator->() const
     {
         return Get().operator->();
     }

@@ -152,9 +152,7 @@ class Client
     void Resimulate(uint32_t s);
     void MeasureShownError(const Snapshot& snap);
     void TakePlayerStates(const Snapshot& snap);
-    void Blend(const engine::PoseList& shown);
-    typedef FixedMap<uint32_t, const engine::Pose*, engine::PoseList::capacity()> PosesById;
-    PosesById mPosesById; // Blend's, of the poses before
+    void Blend(engine::PoseList& shown); // sorts <shown> by id
     void RecordShown(); // what this tick shows, once its snapshot's correction is blended in (the display error)
     void PrintStats(const Snapshot& snap);
     int PacedTickUs();
