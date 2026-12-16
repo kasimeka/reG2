@@ -1,198 +1,38 @@
-// VC6's rand()/srand(), see rand.hpp.
+// VC6's rand()/srand(), see rand.hpp: the netcode packages' draws (reg2client::PortRand, port/reg2net), whose owners,
+// sound and particle streams owner.hpp, sound.hpp and particle.hpp name.
 #include "rand.hpp"
-#include "sound.hpp"
 #include "state.hpp"
-#include "owner.hpp"
 #include "../port_globals.hpp"
+#include "reg2client/rand/draw.hpp"
+
+namespace
+{
+const void* StateAddress()
+{
+    unsigned char* pAddr = nullptr;
+    unsigned int size = 0;
+    reg2client::PortRand::StateMemory(&pAddr, &size);
+    return pAddr;
+}
+
+unsigned int StateSize()
+{
+    unsigned char* pAddr = nullptr;
+    unsigned int size = 0;
+    reg2client::PortRand::StateMemory(&pAddr, &size);
+    return size;
+}
 
 // 10.5.exe keeps it at 0x626FE0 (a single-threaded CRT): registered, so the network game's rollback keeps it
-static unsigned int sState = 1;
-PORT_GLOBAL(sState, 0x626FE0);
+const PortGlobal sState(StateAddress(), 0x626FE0, StateSize(), "sState", 0);
+} // namespace
 
 void port_srand_5EDED7(unsigned int seed)
 {
-    sState = seed;
-}
-
-unsigned int PortRand::State()
-{
-    return sState;
-}
-
-void PortRand::SetState(unsigned int state)
-{
-    sState = state;
-}
-
-unsigned int PortRand::gCalls;
-void (*PortRand::gLog)(void* caller, bool owned);
-
-// The owners' draws (owner.hpp)
-unsigned int (*PortRand::gPedKey)(const Ped* p);
-unsigned int (*PortRand::gCarKey)(const Car* c);
-unsigned int (*PortRand::gObjectKey)(const Object* o);
-unsigned char* (*PortRand::gObjectMade)(const Object* o);
-bool PortRand::gOwned;
-void (*PortRand::gTickHook)();
-static unsigned int sOwner, sOwnerDraws, sSeed, sTick;
-static unsigned int sCreator, sCreatorMade; // who makes objects now, and how many keyed ones so far
-static bool sCreatorObject; // an object: its count is its life's, and its keys don't depend on the tick
-
-void PortRand::Scope::Create(unsigned int key)
-{
-    mCreating = key != 0;
-    mSavedCreator = sCreator, mSavedMade = sCreatorMade, mSavedObject = sCreatorObject;
-    mpMade = 0;
-    if (mCreating)
-    {
-        sCreator = key, sCreatorMade = 0, sCreatorObject = false;
-    }
-}
-
-void PortRand::Scope::Enter(unsigned int key)
-{
-    mActive = key != 0;
-    mSavedKey = sOwner, mSavedDraws = sOwnerDraws;
-    if (mActive)
-    {
-        sOwner = key, sOwnerDraws = 0;
-    }
-    Create(key);
-}
-
-PortRand::Scope::Scope(unsigned int serviceKey)
-{
-    Enter(gOwned ? serviceKey : 0);
-}
-
-const Ped* PortRand::gLastPed;
-const Car* PortRand::gLastCar;
-
-PortRand::Scope::Scope(const Ped* p)
-{
-    gLastPed = p;
-    Enter(gPedKey ? gPedKey(p) : 0);
-}
-
-PortRand::Scope::Scope(const Car* c)
-{
-    gLastCar = c;
-    Enter(gCarKey ? gCarKey(c) : 0);
-}
-
-PortRand::Scope::Scope(const Object* o)
-{
-    const unsigned int key = gObjectKey ? gObjectKey(o) : 0;
-    mActive = key != 0;
-    mSavedKey = sOwner, mSavedDraws = sOwnerDraws;
-    if (mActive)
-    {
-        sOwner = 0x05000000u | key, sOwnerDraws = 0; // 24-bit keys, apart from the ped and car owners (net ids)
-    }
-    Create(key);
-    if (mCreating)
-    {
-        sCreator = 0x05000000u | key, sCreatorObject = true;
-        mpMade = gObjectMade ? gObjectMade(o) : 0;
-        sCreatorMade = mpMade ? *mpMade : 0;
-    }
-}
-
-PortRand::Scope::~Scope()
-{
-    if (mActive)
-    {
-        sOwner = mSavedKey, sOwnerDraws = mSavedDraws;
-    }
-    if (mCreating)
-    {
-        if (mpMade)
-        {
-            *mpMade = (unsigned char)sCreatorMade;
-        }
-        sCreator = mSavedCreator, sCreatorMade = mSavedMade, sCreatorObject = mSavedObject;
-    }
-}
-
-void PortRand::TickStart(unsigned int cycle)
-{
-    sTick = cycle;
-    sCreator = 0, sCreatorMade = 0, sCreatorObject = false;
-    if (gTickHook)
-    {
-        gTickHook();
-    }
-}
-
-unsigned int PortRand::SetTick(unsigned int cycle)
-{
-    const unsigned int was = sTick;
-    sTick = cycle;
-    return was;
-}
-
-void PortRand::SetSeed(unsigned int seed)
-{
-    sSeed = seed;
-}
-
-unsigned int PortRand::Seed()
-{
-    return sSeed;
-}
-
-// 15 bits, as rand()'s, from (seed, owner, tick, draw): splitmix64's finalizer
-static int OwnedDraw()
-{
-    unsigned long long x = sSeed * 0x9E3779B97F4A7C15ull ^ sOwner * 0xC2B2AE3D27D4EB4Full ^ sTick * 0x165667B19E3779F9ull ^
-                           (sOwnerDraws++ + 1) * 0xD6E8FEB86659FD93ull;
-    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-    x ^= x >> 31;
-    return (int)(x & 0x7FFF);
-}
-
-unsigned int PortRand::NextObjectKey()
-{
-    const unsigned long long tick = sCreatorObject ? 0 : sTick;
-    unsigned long long x = sSeed * 0x9E3779B97F4A7C15ull ^ sCreator * 0xC2B2AE3D27D4EB4Full ^ tick * 0x165667B19E3779F9ull ^
-                           (++sCreatorMade) * 0xD6E8FEB86659FD93ull ^ 0x5851F42D4C957F2Dull;
-    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-    x ^= x >> 31;
-    const unsigned int key = (unsigned int)(x & 0xFFFFFF);
-    return key ? key : 1;
+    reg2client::PortRand::Srand(seed);
 }
 
 int port_rand_5EDEE1()
 {
-    PortRand::gCalls++;
-    if (PortRand::gLog)
-    {
-        PortRand::gLog(__builtin_return_address(0), sOwner != 0); // the divergence check's log of who draws (port/net/engine/dev/compare.cpp)
-    }
-    if (sOwner)
-    {
-        return OwnedDraw();
-    }
-    return PortRand::Step(sState);
+    return reg2client::PortRand::Draw();
 }
-
-// sound_obj's own stream (sound.hpp), the same generator
-static bool sSoundSeparate;
-static unsigned int sSoundState = 1;
-
-void PortRand::SetSoundSeparate(bool separate)
-{
-    sSoundSeparate = separate;
-}
-
-int PortRand::SoundDraw()
-{
-    if (!sSoundSeparate)
-    {
-        return port_rand_5EDEE1();
-    }
-    return Step(sSoundState);
-}
-

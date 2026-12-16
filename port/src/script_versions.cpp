@@ -1,6 +1,6 @@
 // See script_versions.hpp.
 #include "script_versions.hpp"
-#include "../net/core/crc32.hpp"
+#include "../reg2net/common/net/core/crc32.hpp"
 #include <stdio.h>
 #include <string.h>
 

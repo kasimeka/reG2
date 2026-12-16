@@ -3,7 +3,7 @@
 #include "Function.hpp"
 #include <windows.h>
 #if defined(GTA2_PORT)
-    #include "../port/net/core/player_limit.hpp"
+    #include "../port/reg2net/common/net/core/player_limit.hpp"
 #endif
 
 struct STexture;

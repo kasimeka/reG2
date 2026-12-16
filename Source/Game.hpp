@@ -6,7 +6,7 @@
 // Maximum number of players in a (network) game
 #if defined(GTA2_PORT)
 // Port: network games of more players (port/net/core/player_limit.hpp); the original has 6
-    #include "../port/net/core/player_limit.hpp"
+    #include "../port/reg2net/common/net/core/player_limit.hpp"
     #define MAX_PLAYERS NET_MAX_PLAYERS
 #else
     #define MAX_PLAYERS 6

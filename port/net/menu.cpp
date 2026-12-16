@@ -714,8 +714,10 @@ int NetMenu_Page()
 
 void NetMenu_Install()
 {
-    gPortFrontendSetup = Setup;
-    gPortFrontendInput = Input;
-    gPortFrontendDraw = DrawPage;
-    gPortFrontendScreen = Screen;
+    // The netcode packages' hooks (net_hooks.hpp's gPortFrontend*), which hand the frontend over as a handle
+    static constexpr auto frontend = [](reg2client::FrontendPtr f) { return static_cast<Frontend*>(f.Object()); };
+    reg2client::gPortFrontendSetup = [](reg2client::FrontendPtr f) { Setup(frontend(f)); };
+    reg2client::gPortFrontendInput = [](reg2client::FrontendPtr f) { return Input(frontend(f)); };
+    reg2client::gPortFrontendDraw = [](reg2client::FrontendPtr f) { DrawPage(frontend(f)); };
+    reg2client::gPortFrontendScreen = [](reg2client::FrontendPtr f) { Screen(frontend(f)); };
 }

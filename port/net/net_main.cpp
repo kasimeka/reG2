@@ -3,12 +3,13 @@
 #include "net_main.hpp"
 #include "cmdline.hpp"
 #include "maps.hpp"
+#include "server_maps.hpp"
 #include "port/src/build_id.hpp"
-#include "port/src/net_hooks.hpp"
+#include "reg2client/hooks.hpp" // the hooks the netcode sets (port/src/net_hooks.hpp names them for the game)
 #include "engine/dev/dev.hpp"
 #include "session/client.hpp"
 #include "session/server.hpp"
-#include "port/src/rand/state.hpp" // the sound's and particles' own streams
+#include "reg2client/rand/state.hpp" // the sound's and particles' own streams
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <signal.h>
@@ -27,6 +28,8 @@
 #endif
 
 void port_RegistryReadOnly(); // compat/src/registry.cpp: gta2_registry.ini read, never written
+void port_InstallCrashReport(); // compat/src/main.cpp (port/src/net_hooks.hpp)
+void PortReg2Net_Init(); // port/src/reg2net_game.cpp: reG2's game and platform handed to the netcode packages
 
 namespace
 {
@@ -383,6 +386,7 @@ void NetMain_PrintUsage()
 
 int NetMain_Init(std::vector<std::string>& args)
 {
+    PortReg2Net_Init();
     gPortLeaveNetworkGame = LeaveNetworkGame;
     const std::vector<std::string> commandLine = args;
     net::NetOptions o;
