@@ -89,7 +89,13 @@ inline void* At(void* base, uint32_t offset)
 }
 
 struct Game;
-const Game& TheGame();
+// The tables Init was given (game.cpp). Every field of every view is found through them: an inline load the optimiser
+// can drop wherever a view's field goes unused, so a view costs only the fields read. Init first
+extern const Game* gTheGame;
+inline const Game& TheGame()
+{
+    return *gTheGame;
+}
 } // namespace reg2client
 
 template <class View>

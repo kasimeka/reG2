@@ -8,25 +8,20 @@
 
 namespace reg2client
 {
+const Game* gTheGame;
+
 namespace
 {
-const Game* sGame;
 const Host* sHost;
 } // namespace
 
 Hooks& Init(const Game& game, const Host& host)
 {
-    sGame = &game;
+    gTheGame = &game;
     sHost = &host;
     gSin_table = const_cast<Fix16*>(game.sinTable);
     gCos_table = const_cast<Fix16*>(game.cosTable);
     return gHooks;
-}
-
-const Game& TheGame()
-{
-    assert(sGame && "reg2client::Init first");
-    return *sGame;
 }
 
 const Host& TheHost()
