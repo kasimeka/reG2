@@ -102,7 +102,8 @@ class ThreadedTransport : public net::Transport
 
     bool Send(uint32_t peer, uint8_t channel, const void* data, size_t size, bool reliable) override
     {
-        if (!reliable && size > net::MaxPayload())
+        // What the transport underneath refuses (enet_peer_send past the host's packet cap), refused here at once
+        if ((!reliable && size > net::MaxPayload()) || size > net::kMaxPacket)
         {
             return false;
         }
