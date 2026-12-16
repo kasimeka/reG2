@@ -79,7 +79,7 @@
      void TakeSnapshot();
      bool Saved(uint32_t tick) const; // the save of that tick, to reconcile a snapshot of it
      void FastForward(int ticks); // the ticks a jump forward skips, run at once, saved
-@@ -136,12 +146,15 @@
+@@ -136,12 +146,13 @@
      bool ChangeGame(const std::string& map, const std::string& gmp, const std::string& sty, const std::string& scr, const MapPrint& print,
                      int game, int players, int slot, uint32_t endTick);
      void StartOver(); // a new game (the next map): synced again from its first snapshot
@@ -90,13 +90,11 @@
      void MeasureShownError(const Snapshot& snap);
      void TakePlayerStates(const Snapshot& snap);
 -    void Blend(const std::vector<engine::Pose>& shown);
-+    void Blend(const engine::PoseList& shown);
-+    typedef FixedMap<uint32_t, const engine::Pose*, engine::PoseList::capacity()> PosesById;
-+    PosesById mPosesById; // Blend's, of the poses before
++    void Blend(engine::PoseList& shown); // sorts <shown> by id
      void RecordShown(); // what this tick shows, once its snapshot's correction is blended in (the display error)
      void PrintStats(const Snapshot& snap);
      int PacedTickUs();
-@@ -156,7 +169,7 @@
+@@ -156,7 +167,7 @@
      void ActOnMenu(); // what the pause menu chose: leave, ready, a vote
      std::string NoAnswer() const; // a join's error when the server never answered
      // The round flow (session/round_flow.cpp), a client's part: its commands to the server, its keys, the panel
@@ -105,7 +103,7 @@
      void RoundKeys(uint32_t& local, uint32_t key); // F1 ready in the warmup, Y / N on an open vote
      void CompleteChat(uint32_t& local, uint32_t key); // Tab in a command line: completed (CompleteCommand)
      void WatchChat(); // a chat line typed to its end that starts with '/' goes as a command
-@@ -164,16 +177,28 @@
+@@ -164,16 +175,28 @@
      void ShowRound(); // the warmup, countdown, results and an open vote over the frame
      // The scoreboard over the frame if <shown> (SCORES or the gamepad's Back held, the pause menu's PLAYERS <fromMenu>,
      // GTA2_NET_SCOREBOARD=1), else hidden
@@ -138,7 +136,7 @@
      int mSlot = 0;
      int mNextSlot = 0; // ours in the next game, during a map change's pause (the slots are renumbered); else mSlot
      int mTickMs = 33;
-@@ -183,26 +208,50 @@
+@@ -183,26 +206,50 @@
  
      // Snapshots by tick % kRing: the baselines
      Snapshot mReceived[kRing];
@@ -200,7 +198,7 @@
      ForwardedInputs mForwarded[kRing]; // the other players' controls after each snapshot's tick (its header's)
      ForwardedInputs mKnown; // those of the snapshot the game took last, for the ticks after <mKnownTick>
      uint32_t mKnownTick = 0;
-@@ -223,15 +272,18 @@
+@@ -223,15 +270,18 @@
          uint32_t fromTick = 0, snapshots = 0, reconciles = 0, resimTicks = 0;
      };
      LinkStats mLink;
@@ -226,7 +224,7 @@
      std::string mScr; // the map's script (a rejoin must find the same)
      uint32_t mSession = 0; // the server's run (a rejoin must find the same: a restarted server has another game)
      uint32_t mToken = 0; // our slot's (the welcome's): a rejoin's hello shows it to have the slot back as it was
-@@ -241,12 +293,10 @@
+@@ -241,12 +291,10 @@
      int mMarks = 0; // mark key presses (F12 or the key under Esc) (ChooseInput)
      engine::Round mRound; // the last one announced
      int mGeneration = 0; // engine::GameGeneration's, of the game running
@@ -241,7 +239,7 @@
      std::vector<std::string> mMaps; // what a map vote chooses from (the welcome's)
      std::vector<std::string> mMapTitles; // their names as players know them (MapTitle)
      std::vector<int> mMapPlayers; // the players each is made for (MapOwnPlayers), shown with it
-@@ -255,7 +305,7 @@
+@@ -255,7 +303,7 @@
      {
          int slot, frags, deaths, tag, points, money; // tag: the seconds "it" in a tag game
      };
@@ -250,7 +248,7 @@
      bool mWasChatting = false;
      uint32_t mChatTick = 0; // the snapshot KeepChatLines last looked at
      uint32_t mChatting = 0; // bit per player: typing a line in that snapshot
-@@ -263,8 +313,8 @@
+@@ -263,8 +311,8 @@
      uint32_t mMapCursor = 0; // the results' map under the cursor (0-based): Enter, or a gamepad's A, chooses it
      std::string mLeftWhy;
      uint32_t mMenuKeyFrame = 0, mMenuKey = 0; // the pause menu's last key and its frame (held: once)

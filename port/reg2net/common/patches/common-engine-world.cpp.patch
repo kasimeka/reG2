@@ -1,6 +1,59 @@
 --- a/common/net/engine/world.cpp
 +++ b/common/net/engine/world.cpp
-@@ -111,6 +111,13 @@
+@@ -1,6 +1,8 @@
+ // port/net (port/docs/netcode.md, "Code layout"): the rollback set, see world.hpp.
+ #include "world.hpp"
+ #include "internal.hpp"
++#include <algorithm>
++#include <array>
+ #include <string.h>
+ #include "reg2client/game.hpp"
+ #include "reg2client/host.hpp"
+@@ -48,28 +50,27 @@
+                                0x6FEDDC, 0x6FF53C, 0x703814, 0x7041A8, 0x704274, 0x7043D4, 0x7043F0, 0x704410,
+                                0x704418, 0x6F8070};
+ 
++// The lists above sorted once, for a binary search: AddGlobals asks of every registered global, at every save and
++// restore
++template <size_t N>
++std::array<unsigned, N> Sorted(const unsigned (&list)[N])
++{
++    std::array<unsigned, N> sorted;
++    std::copy(list, list + N, sorted.begin());
++    std::sort(sorted.begin(), sorted.end());
++    return sorted;
++}
++
+ bool NoPointee(unsigned og)
+ {
+-    for (size_t i = 0; i < sizeof(kNoPointee) / sizeof(kNoPointee[0]); i++)
+-    {
+-        if (kNoPointee[i] == og)
+-        {
+-            return true;
+-        }
+-    }
+-    return false;
++    static const auto sSorted = Sorted(kNoPointee);
++    return std::binary_search(sSorted.begin(), sSorted.end(), og);
+ }
+ 
+ bool FrameLoop(unsigned og)
+ {
+-    for (size_t i = 0; i < sizeof(kFrameLoop) / sizeof(kFrameLoop[0]); i++)
+-    {
+-        if (kFrameLoop[i] == og)
+-        {
+-            return true;
+-        }
+-    }
+-    return false;
++    static const auto sSorted = Sorted(kFrameLoop);
++    return std::binary_search(sSorted.begin(), sSorted.end(), og);
+ }
+ } // namespace
+ 
+@@ -111,6 +112,13 @@
  std::vector<net::engine::Block> net::engine::WorldBlocks()
  {
      std::vector<Block> blocks;
@@ -14,7 +67,7 @@
      // A function's static registers when the function first runs (port/src/port_globals.hpp): those registered after the
      // first set was taken go last, so a world saved before one came is the start of the set after it (RestoreWorld)
      static const size_t sEarly = RegisteredGlobals();
-@@ -160,7 +167,6 @@
+@@ -160,7 +168,6 @@
      SoundPool_Memory(&sound.addr, &sound.size);
      blocks.push_back(sound);
      AddGlobals(blocks, sEarly, RegisteredGlobals());
