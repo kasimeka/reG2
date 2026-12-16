@@ -1,6 +1,6 @@
 // See cd_scripts.hpp.
 #include "cd_scripts.hpp"
-#include "../net/core/crc32.hpp"
+#include "../reg2net/common/net/core/crc32.hpp"
 #include <stdio.h>
 #include <vector>
 
