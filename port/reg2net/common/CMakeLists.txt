@@ -26,6 +26,12 @@ file(GLOB reg2net_common_src
     ${NET}/engine/dev/*.cpp
     ${NET}/maps.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+# The platform functions the engine calls (port_NowNs, port_TypedChar...), which src/host.cpp forwards to the Host's
+# services: OFF for a host whose own platform layer defines them, as reG2's compat does
+option(REG2NET_PLATFORM_FUNCTIONS "the engine's platform functions, forwarded to the Host" ON)
+if(NOT REG2NET_PLATFORM_FUNCTIONS)
+    list(FILTER reg2net_common_src EXCLUDE REGEX "/src/host\\.cpp$")
+endif()
 
 add_library(reg2net_common STATIC ${reg2net_common_src})
 target_include_directories(reg2net_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${NET} ${CMAKE_CURRENT_SOURCE_DIR})
