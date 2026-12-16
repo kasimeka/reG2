@@ -732,7 +732,7 @@ void net::Client::Resimulate(uint32_t s)
 // A correction drawn in steps: another's drawn where it was shown, then eased out (GTA2_NET_SMOOTH_MS), up to a block
 // off; the local player's a part of the way each tick (GTA2_NET_BLEND_SELF; its car in the live tick, the saves keep
 // the corrected state), up to 2 blocks off (a respawn, a car entered jumps).
-void net::Client::Blend(const engine::PoseList& shown)
+void net::Client::Blend(engine::PoseList& shown)
 {
     const SessionEnv& env = Env();
     const float ease = env.smoothMs > 0 ? env.smoothMs / (float)mTickMs : 0.0f;
@@ -742,15 +742,13 @@ void net::Client::Blend(const engine::PoseList& shown)
     }
     engine::PoseList& now = mPosesNow;
     engine::Poses(now);
-    PosesById& byId = mPosesById;
-    byId.clear();
-    for (const engine::Pose& p : shown)
-    {
-        byId[p.id] = &p;
-    }
+    // By id (one pose each: a player's slot, a replica's car or ped), to find each one's pose before: sorted in place,
+    // no map of them
+    const auto byId = [](const engine::Pose& a, const engine::Pose& b) { return a.id < b.id; };
+    std::sort(shown.begin(), shown.end(), byId);
     const auto before = [&](uint32_t id) -> const engine::Pose* {
-        auto it = byId.find(id);
-        return it != byId.end() ? it->second : nullptr;
+        const engine::Pose* at = std::lower_bound(shown.begin(), shown.end(), engine::Pose{id, 0, 0, 0, 0}, byId);
+        return at != shown.end() && at->id == id ? at : nullptr;
     };
     const int32_t kFar = 2 << 14;
     // Another's error drawn further than a block off would read as a glide, not its walk or drive: it jumps
