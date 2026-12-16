@@ -114,6 +114,7 @@ class Client
         uint32_t staleRestores = 0; // a snapshot's save from before the last correction (Reconcile saved its tick no more)
     };
     void Step(); // the frame's work: what arrived, the input, the snapshot, the commands
+    bool Steady() const; // the frames that must not allocate (dev/alloc_check.hpp)
     int InView(float x, float y) const; // 0: within the local player's view and a block, 1: beyond
     void Welcomed(const Welcome& welcome, engine::NetworkGame* pGame);
     bool OnWelcome(const TransportEvent& e, engine::NetworkGame* pGame, std::string* error);

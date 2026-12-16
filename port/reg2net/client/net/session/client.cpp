@@ -2,6 +2,7 @@
 // (repeating the last few commands), and puts the server's snapshots into its game.
 #include "client.hpp"
 #include "env.hpp"
+#include "../dev/alloc_check.hpp"
 #include "../maps.hpp"
 #include "reg2client/host.hpp"
 #include <algorithm>
@@ -793,6 +794,7 @@ bool net::Client::TakeEvents(std::vector<TransportEvent>& events, uint32_t* pRec
 // Between frames: polled every millisecond or so, so a pong is timed when it comes, not at the next frame
 void net::Client::Idle()
 {
+    const alloc::Scope scope("Idle", Steady());
     TransportEvent e;
     while (!mReplay && mTransport && mTransport->Poll(e))
     {
@@ -856,6 +858,7 @@ uint32_t net::Client::ChooseInput(uint32_t recordedInput)
     uint32_t local = mReplay ? recordedInput : engine::LocalInput();
     if (!mConfig.bot.empty() && engine::GameRunning())
     {
+        [[maybe_unused]] const alloc::Exempt brain;
         if (!mBot)
         {
             StartBot();
@@ -1281,6 +1284,9 @@ void net::Client::TakeSnapshot()
 void net::Client::PrintStats(const Snapshot& snap)
 {
     mProbe.PrintStats(mFrame);
+#ifdef REG2CLIENT_ALLOC_CHECK
+    printf("net: frame %u, %llu heap allocations in the steady state so far\n", mFrame, (unsigned long long)alloc::Count());
+#endif
     int cars = 0, peds = 0;
     float drift = 0;
     engine::ReplicaStats(snap, &cars, &peds, &drift);
@@ -1575,7 +1581,10 @@ void net::Client::Frame()
     const Clock::time_point start = Clock::now();
     const double reconcileUs = mStats.restoreUs + mStats.resimUs + mStats.saveUs;
     const uint32_t resimTicks = mStats.resimTicks;
-    Step();
+    {
+        const alloc::Scope scope("Frame", Steady());
+        Step();
+    }
     if (Env().frameLog)
     {
         const auto us = [](Clock::time_point a, Clock::time_point b) {
@@ -1589,8 +1598,17 @@ void net::Client::Frame()
     engine::GuardPeds(); // again: the snapshot this frame applied comes before the next tick
 }
 
+// Synced a while, on a map no change is pending for: nothing is set up any more, every buffer has its size
+bool net::Client::Steady() const
+{
+    const uint32_t kSettleFrames = 90;
+    return mConnected && mSynced && !mLeft && !mReplay && mSyncFrame && mFrame >= mSyncFrame + kSettleFrames &&
+           !engine::MapChangePending();
+}
+
 void net::Client::AfterTick()
 {
+    const alloc::Scope scope("AfterTick", Steady());
     engine::GuardFatalPhases(); // a fatal throw of the frame's last tick is drawn knocked down
     engine::AnchorAttachments(); // the frame is drawn next
     engine::ShotVisFrame();
