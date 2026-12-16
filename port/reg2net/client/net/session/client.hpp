@@ -12,6 +12,7 @@
 #include "recording.hpp"
 #include "round_flow.hpp"
 #include "session.hpp"
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <memory>
@@ -242,6 +243,33 @@ class Client
     static const int kSaves = 32; // ticks a snapshot may be behind and still be reconciled (about 1 s)
     std::array<std::unique_ptr<engine::SavedWorld>, kSaves> mSaves; // by tick % kSaves
     std::bitset<kSaves> mStale; // by mSaves' index: a resimulation went past its tick without saving it
+    // How far a reconcile's saves reach: the next snapshot restores its tick's save, the one after the last as a rule, a
+    // few on when snapshots come in bunches or are lost. Beyond the reach the live tick's save is left (stale: from
+    // before the corrections since), so the reach is the widest gap between reconciled snapshots lately, up to kMax
+    class SaveReach
+    {
+    public:
+        SaveReach()
+        {
+            mGaps.fill(kMax);
+        }
+        void Note(uint32_t gap) // between a snapshot reconciled and the one taken before
+        {
+            mGaps[mNext] = (uint8_t)std::min<uint32_t>(gap, kMax);
+            mNext = (mNext + 1) % kKeep;
+        }
+        uint32_t Ticks() const
+        {
+            return std::max<uint32_t>(1, *std::max_element(mGaps.begin(), mGaps.end()));
+        }
+
+    private:
+        static const int kKeep = 64; // gaps: about 2 s
+        static const uint8_t kMax = 4; // saves a resimulation makes at most (and until gaps are seen)
+        std::array<uint8_t, kKeep> mGaps;
+        int mNext = 0;
+    };
+    SaveReach mSaveReach;
     TickRecord mHist[kRing];
     PerPlayer<uint32_t> mRemote; // other players' last inputs, from snapshots
     PerPlayer<uint32_t> mRemoteSeen; // and as the newest snapshot had them

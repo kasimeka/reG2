@@ -625,6 +625,10 @@ uint32_t net::Client::PredictedInput(int player, uint32_t tick)
 void net::Client::Reconcile(const Snapshot& snap)
 {
     const uint32_t s = snap.tick;
+    if (s > mTakenTick)
+    {
+        mSaveReach.Note(s - mTakenTick);
+    }
     MeasureShownError(snap);
     TakePlayerStates(snap);
     engine::SavedWorld* saved = s <= mTick && s + kSaves > mTick ? mSaves[s % kSaves].get() : NULL;
@@ -697,6 +701,10 @@ void net::Client::Resimulate(uint32_t s)
         return (double)std::chrono::duration_cast<std::chrono::microseconds>(b - a).count();
     };
     Clock::time_point mark = Clock::now();
+    // Only the ticks the next snapshots restore (SaveReach; a save is 3 MB, most of a rollback's time): the later ones
+    // keep their save of before, still a world of that tick, which a snapshot after a few lost ones restores
+    const std::optional<int>& fixed = Env().resimSaves;
+    const uint32_t reach = !fixed ? mSaveReach.Ticks() : *fixed > 0 ? (uint32_t)*fixed : (uint32_t)kSaves;
     PerPlayer<uint32_t> buttons = mRemote;
     for (uint32_t t = s + 1; t <= mTick; t++)
     {
@@ -709,10 +717,7 @@ void net::Client::Resimulate(uint32_t s)
         mProbe.AfterResim();
         const Clock::time_point ticked = Clock::now();
         mStats.resimUs += us(mark, ticked);
-        // Only the first ticks: the next snapshots restore those (a save is 3 MB, most of a rollback's time); the later
-        // ones keep their save of before, still a world of that tick, which a snapshot after a few lost ones restores
-        const int keep = Env().resimSaves;
-        if (keep <= 0 || t <= s + (uint32_t)keep)
+        if (t <= s + reach)
         {
             engine::SaveGame(*mSaves[t % kSaves], t);
             mStale[t % kSaves] = false;

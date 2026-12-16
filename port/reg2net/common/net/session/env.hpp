@@ -1,6 +1,7 @@
 // port/net (port/docs/netcode.md, "Environment variables"): the session's GTA2_NET_* switches, read once (env.cpp). Most
 // are for the checks and test hooks (port/net/dev).
 #pragma once
+#include <optional>
 #include <stdint.h>
 
 namespace net
@@ -24,7 +25,9 @@ struct SessionEnv
     bool noForward; // GTA2_NET_NOFORWARD=1: a client predicts other players by their held input only, not the server's forwarded controls
     bool holdFire; // GTA2_NET_HOLDFIRE=1: a client predicts other players' held fire button too (to compare)
     bool holdAll; // GTA2_NET_HOLDALL=1: a client holds other players' last input through a stall (to compare on a replay)
-    int resimSaves; // GTA2_NET_RESIMSAVES=<n>: a resimulation saves its first n ticks (4; 0: all of them)
+    // GTA2_NET_RESIMSAVES=<n>: a resimulation saves its first n ticks (0: all of them); unset, as many as the snapshots'
+    // gaps reach lately (Client::SaveReach)
+    std::optional<int> resimSaves;
     float smoothMs; // the time constant another's correction is eased out with (67; 0: at once)
     float blendSelf; // how far the local player's own correction is blended in each tick, on foot or its car (0.5)
     const char* navDump; // the bots' map as a picture

@@ -1154,7 +1154,7 @@ off by default:
 | `GTA2_NET_HOLDFIRE=1` | client | other players' held fire predicted too, past the forwarded controls |
 | `GTA2_NET_HOLDALL=1` | client | other players' last input held through a stall, not let go |
 | `GTA2_NET_CUT=<every ms>:<ms>` | either end | with the link conditioner on (`--lag 1`): every unreliable send lost that long that often |
-| `GTA2_NET_RESIMSAVES=<n>` | client | the resimulated ticks saved again after a rollback: the first n (4; 0: all) |
+| `GTA2_NET_RESIMSAVES=<n>` | client | the resimulated ticks saved again after a rollback: the first n (0: all; unset: as far as the snapshots' gaps reach lately, at most 4) |
 | `GTA2_NET_SMOOTH_MS=<ms>`, `GTA2_NET_BLEND_SELF=<0..1>` | client | another's correction eased out with this time constant (100; 0: at once); how far the local player's own is blended in each tick (0.5; 1: at once) |
 | `GTA2_NET_COMPARE=1` | client | the comparison check |
 | `GTA2_NET_DIVERGE=<tick>[:<ticks>]` | client | the divergence check |
