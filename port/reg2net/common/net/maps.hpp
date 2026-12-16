@@ -5,6 +5,10 @@
 
 namespace net
 {
+// data/<name>.mmp's files into <g> ([MapFiles] GMPFile, STYFile, SCRFile) and the players it is made for into <players>
+// (net::MapPlayers); false: no such map (printed if <required>), one of its files missing, names a client would refuse
+// (net::BareFileName) or a script without players, printed. A server's map lists build on it (reG2's port/net)
+bool ReadMmp(const std::string& name, engine::NetworkGame& g, bool required, int* players);
 // The name players know a map by: data/<name>.mmp's Description without its " 6player" ("Face Off" for mp5-6p), as
 // the original lobby listed them; <name> without one
 std::string MapTitle(const std::string& name);

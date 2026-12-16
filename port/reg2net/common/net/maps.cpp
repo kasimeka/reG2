@@ -30,11 +30,9 @@ int ScriptPlayerPeds(const std::string& scr)
     fclose(f);
     return net::ScriptPlayerPeds(data.data(), n);
 }
+} // namespace
 
-// data/<name>.mmp's files into <g> ([MapFiles] GMPFile, STYFile, SCRFile) and the players it is made for into <players>
-// (net::MapPlayers); false: no such map (printed if <required>), one of its files missing, names a client would refuse
-// (net::BareFileName) or a script without players, printed
-bool ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required, int* players)
+bool net::ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required, int* players)
 {
     if (!net::BareFileName(name, ""))
     {
@@ -110,7 +108,7 @@ bool ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required
     {
         return false;
     }
-    const int peds = ScriptPlayerPeds(g.scr);
+    const int peds = ::ScriptPlayerPeds(g.scr); // this file's, not net::'s of the script data
     *players = net::MapPlayers(peds, playerCount);
     if (*players < 1)
     {
@@ -119,8 +117,6 @@ bool ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required
     }
     return true;
 }
-
-} // namespace
 
 bool net::Playable(const std::string& name, const std::string& gmp, const char* then)
 {
