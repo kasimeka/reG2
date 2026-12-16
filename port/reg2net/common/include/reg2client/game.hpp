@@ -9,6 +9,15 @@
 #include <cstdint>
 #include <functional>
 
+// What makes or hands out a view, always inlined. A view binds every field of its type (a hundred for a ped), too much
+// for the optimiser to inline on its own, and called, ped->mX bound them all and copied them out. Inlined, the fields
+// a statement doesn't read go
+#if defined(_MSC_VER) && !defined(__clang__)
+#define REG2CLIENT_VIEW_INLINE __forceinline
+#else
+#define REG2CLIENT_VIEW_INLINE __attribute__((always_inline)) inline
+#endif
+
 namespace reg2client
 {
 // A host object of one kind. Never dereferenced here: `->` gives its view (game_generated.hpp), whose members are
@@ -21,12 +30,12 @@ class Handle
     constexpr Handle(std::nullptr_t) {}
     constexpr explicit Handle(void* object) : mObject(object) {}
 
-    View operator->() const
+    REG2CLIENT_VIEW_INLINE View operator->() const
     {
         return View(mObject);
     }
     // reG2's *ped: the object itself (a view of it)
-    View operator*() const
+    REG2CLIENT_VIEW_INLINE View operator*() const
     {
         return View(mObject);
     }

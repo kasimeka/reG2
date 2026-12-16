@@ -592,7 +592,7 @@ class Gen:
                 label = "" if inner.startswith("(") else inner + " "
                 nested.append(f"    enum {label}: {under}\n    {{\n        {consts}\n    }};")
             views.append(
-                f"// {v}\nstruct {n}View{inherit}\n{{\n    void* self;\n    explicit {n}View(void* p) : {init}\n    {{\n    }}\n"
+                f"// {v}\nstruct {n}View{inherit}\n{{\n    void* self;\n    REG2CLIENT_VIEW_INLINE explicit {n}View(void* p) : {init}\n    {{\n    }}\n"
                 f"    {n}View* operator->()\n    {{\n        return this;\n    }}\n"
                 f"    static uint32_t Size()\n    {{\n        return Layouts().{n}.size;\n    }}\n"
                 f"    // An embedded object's address (reG2's &player->mCamera): its handle\n"

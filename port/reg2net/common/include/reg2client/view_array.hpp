@@ -25,7 +25,7 @@ struct ViewArray
     {
         return Handle<Element>(base);
     }
-    Element operator[](size_t i) const
+    REG2CLIENT_VIEW_INLINE Element operator[](size_t i) const
     {
         return Element(static_cast<unsigned char*>(base) + i * Element::Size());
     }
@@ -35,7 +35,7 @@ struct ViewArray
     {
         const ViewArray* array;
         size_t i;
-        Element operator*() const
+        REG2CLIENT_VIEW_INLINE Element operator*() const
         {
             return (*array)[i];
         }
