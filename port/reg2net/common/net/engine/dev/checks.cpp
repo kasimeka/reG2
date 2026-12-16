@@ -70,7 +70,7 @@ struct LinkWas
 std::unordered_map<const void*, LinkWas> gLinkWas; // every linked sprite as the last good pass saw it
 
 // What is wrong with a grid link's sprite (NULL: nothing)
-const char* WhatsWrong(SpritePtr sp, int type, const std::set<CarPtr>& cars, const std::set<CharPtr>& chars)
+const char* WhatsWrong(SpritePtr sp, int type, const LiveCars& cars, const std::set<CharPtr>& chars)
 {
     if (!sp)
     {
@@ -98,7 +98,7 @@ const char* WhatsWrong(SpritePtr sp, int type, const std::set<CarPtr>& cars, con
     return NULL;
 }
 
-void ReportLink(const char* where, int cellX, int y, SpritePtr sp, int type, const char* wrong, const std::set<PedPtr>& peds)
+void ReportLink(const char* where, int cellX, int y, SpritePtr sp, int type, const char* wrong, const LivePeds& peds)
 {
     printf("net: CHECK frame %u %s: grid 1 cell (%d, %d) links sprite %p (type %d): %s\n", gDebugFrame, where, cellX, y, (void*)sp, type, wrong);
     if (type == sprite_types_enum::ped_3 && sp && sp->mCharB4Ptr)
@@ -154,19 +154,18 @@ LinkWas Record(SpritePtr sp, int type, const std::unordered_map<CharPtr, PedPtr>
 bool GridsSound(const char* where)
 {
     static int sReported;
-    std::set<CarPtr> cars;
-    std::set<PedPtr> peds;
+    static LiveCars cars;
+    static LivePeds peds;
     LiveEntities(cars, peds);
     std::set<CharPtr> chars;
     std::unordered_map<CharPtr, PedPtr> charPed;
-    for (PedPtr p : peds)
-    {
+    peds.ForEach([&](PedPtr p) {
         if (p->mGameObject)
         {
             chars.insert(p->mGameObject);
             charPed[p->mGameObject] = p;
         }
-    }
+    });
     std::unordered_map<PedPtr, uint32_t> netIds;
     for (auto& q : ReplicaPeds())
     {
@@ -223,8 +222,8 @@ bool net::engine::DebugCheckPlayerCars(const char* where)
     {
         GridsSound(where);
     }
-    std::set<CarPtr> liveCars;
-    std::set<PedPtr> livePeds;
+    static LiveCars liveCars; // static: a few KB, at every check
+    static LivePeds livePeds;
     LiveEntities(liveCars, livePeds);
     for (int i = 0; i < PlayerCount(); i++)
     {

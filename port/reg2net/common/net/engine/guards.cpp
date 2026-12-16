@@ -113,8 +113,12 @@ void net::engine::GuardPeds()
     // A chase task (police cars boxing in a wanted player) whose driver has no car with it now: its car went (the
     // server's) or is another (the snapshot's). CarAI::UpdateStateMachine found that driver in the table
     // (FindDriverInState) and read its car's task. Freed, and no car keeps it (as AmbulanceService does)
-    std::set<PedPtr> peds;
-    std::set<CarPtr> cars;
+    static net::FixedSet<PedPtr, kMaxPeds> peds; // static: a few KB, every tick
+    static net::FixedSet<CarPtr, kMaxCars> cars;
+    static net::FixedSet<CarPtr, TrainCarList::capacity()> carriages; // a train's carriages aren't on the pool's list
+    peds.clear();
+    cars.clear();
+    carriages.clear();
     for (PedPtr p = gPedPool->mPool.mpPrev; p; p = p->mpNext)
     {
         peds.insert(p);
@@ -123,19 +127,19 @@ void net::engine::GuardPeds()
     {
         cars.insert(c);
     }
-    std::vector<CarPtr> wagons; // a train's carriages aren't on the pool's list
+    TrainCarList wagons;
     TrainCars(wagons);
-    const std::set<CarPtr> carriages(wagons.begin(), wagons.end());
+    for (CarPtr w : wagons)
+    {
+        carriages.insert(w);
+    }
     for (CarChaseTaskView t : gCarChaseTaskTable->mEntries)
     {
         PedPtr d = t.mpDriver;
         CarPtr car = d && peds.count(d) ? d->mCar : NULL;
         if (t.mInUse == 1 && !(car && cars.count(car) && car->mpChaseTask == &t))
         {
-            for (CarPtr c : cars)
-            {
-                c->mpChaseTask = c->mpChaseTask == &t ? NULL : c->mpChaseTask;
-            }
+            cars.ForEach([&](CarPtr c) { c->mpChaseTask = c->mpChaseTask == &t ? NULL : c->mpChaseTask; });
             gCarChaseTaskTable->FreeEntry(&t);
         }
     }

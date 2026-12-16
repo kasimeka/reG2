@@ -212,7 +212,7 @@ void net::engine::CaptureTrains(Snapshot& out)
     }
 }
 
-void net::engine::TrainCars(std::vector<CarPtr>& out)
+void net::engine::TrainCars(TrainCarList& out)
 {
     for (int i = 0; i < kTrains; i++)
     {
@@ -226,7 +226,7 @@ void net::engine::TrainCars(std::vector<CarPtr>& out)
     }
 }
 
-bool net::engine::ApplyTrain(const EntityState& e, std::vector<std::pair<uint32_t, CarPtr>>& carriages)
+bool net::engine::ApplyTrain(const EntityState& e, TrainCarriages& carriages)
 {
     carriages.clear();
     TrainPtr t = LiveTrain((int)(e.id - kTrainIdBase));

@@ -46,8 +46,9 @@ long FirstDifference(const std::vector<net::engine::Block>& a, const std::vector
 // (Restorable)
 const std::vector<net::engine::Block>& RollbackSet()
 {
-    static std::vector<net::engine::Block> sBlocks;
-    std::vector<net::engine::Block> now = net::engine::WorldBlocks();
+    static std::vector<net::engine::Block> sBlocks, sNow; // the two trade storage on a retake: both keep theirs
+    std::vector<net::engine::Block>& now = sNow;
+    net::engine::WorldBlocks(now);
     const long diff = FirstDifference(sBlocks, now);
     if (diff >= 0)
     {
@@ -99,6 +100,7 @@ bool sFirstResim; // the next ResimTick is the first since a restore
 
 net::engine::SavedWorld::SavedWorld() : mImpl(new Impl())
 {
+    mImpl->replicas = SaveReplicas(NULL); // its storage now, not at the first save
 }
 
 net::engine::SavedWorld::~SavedWorld()

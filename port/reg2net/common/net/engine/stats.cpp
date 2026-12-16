@@ -34,7 +34,8 @@ void net::engine::PoolUse(int* pCars, int* pPeds, int* pChars)
 void net::engine::ShapeUse(int* pSprites, int* pShapes, int* pUnheld)
 {
     const int n = (int)GTA2_COUNTOF(gSpritePool->mPool.mPool);
-    std::vector<char> free(n);
+    static net::FixedVector<char, 5031> free; // SpritePool's
+    free.assign((size_t)n, 0);
     for (SpritePtr s = gSpritePool->mPool.mpHead; s; s = s->mpNext)
     {
         free[s - gSpritePool->mPool.mPool] = 1;
@@ -56,8 +57,8 @@ void net::engine::ShapeUse(int* pSprites, int* pShapes, int* pUnheld)
 
 void net::engine::ReplicaStats(const Snapshot& snap, int* pCars, int* pPeds, float* pMaxDrift)
 {
-    std::set<CarPtr> liveCars;
-    std::set<PedPtr> livePeds;
+    static LiveCars liveCars; // static: a few KB
+    static LivePeds livePeds;
     LiveEntities(liveCars, livePeds);
     *pCars = (int)ReplicaCars().size();
     *pPeds = (int)ReplicaPeds().size();
@@ -88,8 +89,8 @@ void net::engine::ReplicaStats(const Snapshot& snap, int* pCars, int* pPeds, flo
 void net::engine::DriverStats(const Snapshot& snap, int* pSent, int* pDriven, int* pSame)
 {
     *pSent = *pDriven = *pSame = 0;
-    std::set<CarPtr> liveCars;
-    std::set<PedPtr> livePeds;
+    static LiveCars liveCars; // static: a few KB
+    static LivePeds livePeds;
     LiveEntities(liveCars, livePeds);
     for (const EntityState& e : snap.entities)
     {
@@ -121,15 +122,20 @@ void net::engine::TrafficDriverStats(const Snapshot& snap, int* pSent, int* pSam
     }
 }
 
-void net::engine::LiveEntities(std::set<CarPtr>& cars, std::set<PedPtr>& peds)
+void net::engine::LiveEntities(LiveCars& cars, LivePeds& peds)
 {
+    cars.clear();
+    peds.clear();
     for (CarPtr c = gCar_BC_Pool->mPool.mpPrev; c; c = c->mpNext)
     {
         cars.insert(c);
     }
-    std::vector<CarPtr> carriages; // a train's wagons aren't in the pool's list
+    TrainCarList carriages; // a train's wagons aren't in the pool's list
     TrainCars(carriages);
-    cars.insert(carriages.begin(), carriages.end());
+    for (CarPtr c : carriages)
+    {
+        cars.insert(c);
+    }
     for (PedPtr p = gPedPool->mPool.mpPrev; p; p = p->mpNext)
     {
         peds.insert(p);

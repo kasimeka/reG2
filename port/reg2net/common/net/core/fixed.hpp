@@ -2,6 +2,7 @@
 // bounds. A FixedVector is std::inplace_vector's subset the netcode uses (C++26, not in the toolchains yet): its
 // elements live inside it, so filling it never allocates; going past its capacity is a NET_CHECK failure.
 #pragma once
+#include <algorithm>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -413,6 +414,111 @@ class FixedSet
     {
     };
     FixedMap<K, Empty, N> mMap;
+};
+
+// Up to N keys in order, kept inside it: std::set's subset the netcode uses, iterated in the same order (so code that
+// takes the first match finds the same one). Inserts and erases shift the keys after: for sets of a few hundred
+template <class K, size_t N>
+class SortedSet
+{
+  public:
+    typedef const K* const_iterator;
+    size_t size() const
+    {
+        return mKeys.size();
+    }
+    bool empty() const
+    {
+        return mKeys.empty();
+    }
+    void clear()
+    {
+        mKeys.clear();
+    }
+    const K* begin() const
+    {
+        return mKeys.begin();
+    }
+    const K* end() const
+    {
+        return mKeys.end();
+    }
+    size_t count(const K& k) const
+    {
+        const K* at = LowerBound(k);
+        return at != end() && !(k < *at);
+    }
+    // {_, whether it is new}, as std::set::insert's second
+    std::pair<int, bool> insert(const K& k)
+    {
+        K* at = LowerBound(k);
+        if (at != mKeys.end() && !(k < *at))
+        {
+            return {0, false};
+        }
+        const size_t i = (size_t)(at - mKeys.begin());
+        mKeys.push_back(k); // the room, NET_CHECKed
+        for (size_t j = mKeys.size() - 1; j > i; j--)
+        {
+            mKeys[j] = mKeys[j - 1];
+        }
+        mKeys[i] = k;
+        return {0, true};
+    }
+    template <class It>
+    void insert(It first, It last)
+    {
+        for (; first != last; ++first)
+        {
+            insert(*first);
+        }
+    }
+    // The keys <fill> gives (it calls its argument with each, repeats allowed), in place of these: sorted once, not
+    // shifted at each insert
+    template <class F>
+    void Fill(F fill)
+    {
+        mKeys.clear();
+        fill([this](const K& k) { mKeys.push_back(k); });
+        std::sort(mKeys.begin(), mKeys.end());
+        mKeys.resize((size_t)(std::unique(mKeys.begin(), mKeys.end()) - mKeys.begin()));
+    }
+    size_t erase(const K& k)
+    {
+        K* at = LowerBound(k);
+        if (at == mKeys.end() || k < *at)
+        {
+            return 0;
+        }
+        mKeys.erase(at);
+        return 1;
+    }
+
+  private:
+    K* LowerBound(const K& k)
+    {
+        K* lo = mKeys.begin();
+        size_t n = mKeys.size();
+        while (n)
+        {
+            const size_t half = n / 2;
+            if (lo[half] < k)
+            {
+                lo += half + 1;
+                n -= half + 1;
+            }
+            else
+            {
+                n = half;
+            }
+        }
+        return lo;
+    }
+    const K* LowerBound(const K& k) const
+    {
+        return const_cast<SortedSet*>(this)->LowerBound(k);
+    }
+    FixedVector<K, N> mKeys;
 };
 
 // Text of at most N - 1 characters, kept inside it: what is longer is cut (a line on the screen, a log's name)

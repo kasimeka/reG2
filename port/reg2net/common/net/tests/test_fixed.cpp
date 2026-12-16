@@ -4,6 +4,7 @@
 #include "check.hpp"
 #include <algorithm>
 #include <map>
+#include <set>
 #include <stdint.h>
 
 int main()
@@ -74,6 +75,27 @@ int main()
             }
         }
         CHECK(m.insert({7, 1}).second == !ref.count(7));
+    }
+    {
+        // In std::set's order, through random inserts and erases
+        net::SortedSet<uint32_t, 128> s;
+        std::set<uint32_t> ref;
+        uint32_t rng = 777;
+        for (int step = 0; step < 50000; step++)
+        {
+            rng = rng * 1103515245u + 12345u;
+            const uint32_t k = (rng >> 8) % 300;
+            if ((rng >> 20) % 2 && ref.size() < 128)
+            {
+                CHECK(s.insert(k).second == ref.insert(k).second);
+            }
+            else
+            {
+                CHECK(s.erase(k) == ref.erase(k));
+            }
+            CHECK(s.count(k) == ref.count(k));
+            CHECK(std::equal(s.begin(), s.end(), ref.begin(), ref.end()));
+        }
     }
     {
         net::FixedSet<const void*, 8> s;

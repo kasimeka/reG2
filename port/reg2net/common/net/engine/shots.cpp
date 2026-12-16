@@ -104,7 +104,10 @@ bool Synced(ObjectPtr o)
            (Projectile(o->mModel) || (o->mObj3c && SyncedBlast(BlastKind(o))));
 }
 
-void AddAttached(SpriteListView list, std::unordered_set<SpritePtr>& out)
+// Every attached sprite (AttachedSpritePool's 300) at most once
+typedef net::FixedSet<SpritePtr, 300> AttachedSet;
+
+void AddAttached(SpriteListView list, AttachedSet& out)
 {
     for (AttachedSpritePtr a = list.mP18; a; a = a->mpNext)
     {
@@ -113,22 +116,22 @@ void AddAttached(SpriteListView list, std::unordered_set<SpritePtr>& out)
 }
 
 // What rides on a car or an object: its carrier's (a car's explosion, cars.cpp; a molotov's fire)
-std::unordered_set<SpritePtr> AttachedSprites()
+void AttachedSprites(AttachedSet& out)
 {
-    std::unordered_set<SpritePtr> out;
-    std::vector<CarPtr> cars;
-    TrainCars(cars);
-    for (CarPtr c = gCar_BC_Pool->mPool.mpPrev; c; c = c->mpNext)
-    {
-        cars.push_back(c);
-        if (CarPtr t = TowedTrailer(c))
-        {
-            cars.push_back(t);
-        }
-    }
-    for (CarPtr c : cars)
+    out.clear();
+    TrainCarList carriages;
+    TrainCars(carriages);
+    for (CarPtr c : carriages)
     {
         AddAttached(c->mAttachments, out);
+    }
+    for (CarPtr c = gCar_BC_Pool->mPool.mpPrev; c; c = c->mpNext)
+    {
+        AddAttached(c->mAttachments, out);
+        if (CarPtr t = TowedTrailer(c))
+        {
+            AddAttached(t->mAttachments, out);
+        }
     }
     for (ObjectView o : gObject_2C_Pool->mPool)
     {
@@ -137,13 +140,13 @@ std::unordered_set<SpritePtr> AttachedSprites()
             AddAttached(o.mObj3c->mAttachedSprites, out);
         }
     }
-    return out;
 }
 
 // Every synced object on its own, on the pool's list or not
 template <typename F> void ForEachShot(F f)
 {
-    const std::unordered_set<SpritePtr> attached = AttachedSprites();
+    static AttachedSet attached; // static: a few KB
+    AttachedSprites(attached);
     for (ObjectView o : gObject_2C_Pool->mPool)
     {
         if (Synced(&o) && !attached.count(o.mSprite))

@@ -389,12 +389,23 @@ void ApplyWeapons(PedPtr p, const net::EntityState& e)
 }
 } // namespace
 
-void net::engine::ApplyPedGroups(const std::vector<std::pair<PedPtr, const EntityState*>>& peds)
+void net::engine::ApplyPedGroups(const GroupPeds& peds)
 {
     // The members each leader has here, in the server's order: the game walks a group's list up to its count
-    // (mCount34) without looking for gaps, so it is made dense with only the members that are here
-    std::map<PedPtr, std::vector<std::pair<int, PedPtr>>> byLeader;
-    std::set<PedPtr> placed;
+    // (mCount34) without looking for gaps, so it is made dense with only the members that are here. By leader, as a
+    // map of them was, then by index
+    struct Member
+    {
+        PedPtr leader;
+        int idx;
+        PedPtr p;
+        bool operator<(const Member& o) const
+        {
+            return leader != o.leader ? leader < o.leader : idx != o.idx ? idx < o.idx : p < o.p;
+        }
+    };
+    static FixedVector<Member, kMaxPeds> all; // static: a few KB
+    all.clear();
     for (size_t k = 0; k < peds.size(); k++)
     {
         PedPtr p = peds[k].first;
@@ -406,19 +417,28 @@ void net::engine::ApplyPedGroups(const std::vector<std::pair<PedPtr, const Entit
         // rebuild below took it out of the group here
         if (leader && leader != p && idx != 99 && !p->isDead() && !leader->isDead())
         {
-            byLeader[leader].push_back(std::make_pair(idx, p));
-            placed.insert(p);
+            all.push_back(Member{leader, idx, p});
         }
         else if (p->mPedGroup && p->mPedGroup->mPedLeader != p && !p->mCar)
         {
             p->mPedGroup->RemovePed(p); // in no group there (or its leader isn't here)
         }
     }
-    for (auto& g : byLeader)
+    std::sort(all.begin(), all.end());
+    for (const Member* first = all.begin(); first != all.end();)
     {
-        PedPtr leader = g.first;
-        std::vector<std::pair<int, PedPtr>>& members = g.second;
-        std::sort(members.begin(), members.end());
+        PedPtr leader = first->leader;
+        const Member* last = first;
+        while (last != all.end() && last->leader == leader)
+        {
+            last++;
+        }
+        FixedVector<std::pair<int, PedPtr>, kMaxPeds> members;
+        for (const Member* m = first; m != last; m++)
+        {
+            members.push_back(std::make_pair(m->idx, m->p));
+        }
+        first = last;
         PedGroupPtr group = leader->mPedGroup;
         if (!group)
         {
@@ -438,15 +458,13 @@ void net::engine::ApplyPedGroups(const std::vector<std::pair<PedPtr, const Entit
                 other->RemovePed(members[m].second);
             }
         }
-        std::set<PedPtr> now;
-        for (size_t m = 0; m < members.size(); m++)
-        {
-            now.insert(members[m].second);
-        }
+        const auto listed = [&](PedPtr p) {
+            return std::any_of(members.begin(), members.end(), [p](const std::pair<int, PedPtr>& m) { return m.second == p; });
+        };
         for (int m = 0; m < 9; m++)
         {
             PedPtr was = group->mPedList[m];
-            if (was && !now.count(was) && was->mPedGroup == group)
+            if (was && !listed(was) && was->mPedGroup == group)
             {
                 was->reset_ped_group(); // listed here before, not any more
             }
