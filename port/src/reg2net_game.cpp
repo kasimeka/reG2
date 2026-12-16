@@ -73,6 +73,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 // The game's globals the boundary names that no header declares (the engine declared them itself, as here)
@@ -178,6 +179,15 @@ std::span<const reg2client::PortGlobal* const> Globals()
     return sPointers;
 }
 
+// A map the server plays: the first of its files whose copy here differs from the server's (by their CRC-32s as the
+// game reads them: DataFileCrc), which the client then refuses it for; NULL: the same
+const char* DifferingMapFile(const char* gmp, const char* sty, const char* scr, uint32_t gmpCrc, uint32_t styCrc,
+                             uint32_t scrCrc)
+{
+    const auto crc = [](const char* name) { return DataFileCrc(("data\\" + std::string(name)).c_str(), NULL); };
+    return crc(gmp) != gmpCrc ? gmp : crc(sty) != styCrc ? sty : crc(scr) != scrCrc ? scr : NULL;
+}
+
 const reg2client::Host kHost = {
     .Globals = Globals,
     .GlobalAt = [](unsigned int ogAddr) -> void* { return PortGlobalAtOrDie(ogAddr); },
@@ -219,7 +229,7 @@ const reg2client::Host kHost = {
         },
     .OpenFile = port_fopen,
     .FixCdScript = DataFileCrc,
-    .DifferingMapFile = nullptr,
+    .DifferingMapFile = DifferingMapFile,
     .FontRemap = PortFontRemap,
     .MixerStats = port_MixerStats,
     .clock =
