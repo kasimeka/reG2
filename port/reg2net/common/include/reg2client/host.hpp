@@ -84,6 +84,8 @@ struct Host
     struct Input
     {
         bool (*PadMode)(); // port_PadMode: the gamepad gave the last input
+        // The touch controls are on the screen (reG2's PortTouch::Shown): the hints name their buttons. Nullable
+        bool (*TouchMode)();
         bool (*ScoresHeld)(); // port_ScoresHeld: the scoreboard's button held
         unsigned short (*TypedChar)(int dik); // port_TypedChar: the character a key's last press typed
     } input;

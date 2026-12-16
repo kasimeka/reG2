@@ -14,6 +14,9 @@
 #if defined(GTA2_PORT_SDL)
     #include <SDL3/SDL.h>
 #endif
+#if defined(__ANDROID__)
+    #include "touch_controls.hpp"
+#endif
 
 bool port_GameRunning()
 {
@@ -47,6 +50,16 @@ bool port_InVehicle()
 int port_NetRoundPad()
 {
     return port_GameRunning() && !port_ChatTyping() ? gPortNetRoundPad : 0;
+}
+
+// The netcode's hints name the touch controls' buttons while they show (Android's alone)
+bool port_TouchMode()
+{
+#if defined(__ANDROID__)
+    return PortTouch::Shown();
+#else
+    return false;
+#endif
 }
 
 bool port_MenuUsesMouse()

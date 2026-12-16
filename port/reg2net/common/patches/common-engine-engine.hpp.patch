@@ -9,7 +9,7 @@
  #include "../core/round_state.hpp"
  #include "../core/snapshot.hpp"
  #include <stdint.h>
-@@ -60,16 +62,19 @@
+@@ -60,20 +62,24 @@
      kMenuNo,
  };
  MenuChoice TakeMenuChoice();
@@ -31,7 +31,12 @@
  // The client's round keys on the gamepad: Back held for the scoreboard, and in the results the d-pad and A as the
  // arrows and Enter
  void SetRoundPad(bool results);
-@@ -199,7 +204,7 @@
+ bool PadMode(); // the gamepad gave the last input: the hints name its buttons
++bool TouchMode(); // the touch controls are on the screen: the hints name theirs
+ void IdleWait(); // while the game waits for its next step: a millisecond's sleep when that is more than 1 ms away
+ // The real milliseconds a server may wait on the network before its next step: until about 2 ms before it is due (0
+ // when that is closer), IdleWait doing the rest as for any wait, so that the steps keep their timing
+@@ -199,7 +205,7 @@
  std::string SpawnStats(); // for the log: the ambient traffic and peds, the moving objects, their limits, and the ped, char and car pools' use
  // A slot's name as the game shows it (over the player, in kill messages): Player::mPlayerName, up to 15
  void SetPlayerName(int slot, const char* name);
@@ -40,7 +45,7 @@
  // The local player's chat line, kept through a restore and its resimulation (which see no key events): what this
  // player types shows at once; the others' comes with the snapshots
  struct LocalChat
-@@ -211,7 +216,8 @@
+@@ -211,7 +217,8 @@
  LocalChat TakeLocalChat();
  void PutLocalChat(const LocalChat& chat);
  // A player entity's chat line, and whether it is still being typed (the game keeps the line once Enter ends it)
@@ -50,7 +55,7 @@
  
  // --- Rounds (rounds.cpp, netplay.cpp, slots.cpp, world_entity.cpp): the frag and time limits are the netcode's (the game gets none it would end on), a
  // round that reaches one starts the next on the same map. The server keeps the round; snapshots carry it ---
-@@ -220,13 +226,29 @@
+@@ -220,13 +227,29 @@
  Round& CurrentRound();
  void NewRound(); // every slot in the game respawned with no score, weapons or power-ups
  void FreshScores(int slot); // its frags, points, deaths, tag time and HUD (money, frags, multiplier) as at a game's start
@@ -84,7 +89,7 @@
  // The next map, a game of <players> with this machine's as <localPlayer>: this one ends after the netcode's <endTick>
  // (<tick> now) and that one starts at once, without the frontend (winmain.cpp, gPortNextNetworkGame); KeepMapChange
  // every frame until then. GameGeneration counts the games, for the session to start over when it changes
-@@ -280,13 +302,19 @@
+@@ -280,13 +303,19 @@
  
  // --- A client's view (replica.cpp, snapshot.cpp) ---
  
@@ -105,7 +110,7 @@
  // Where the players on foot, and the cars and peds the snapshots map, are now (raw Fix16, Ang16 0..1439), and a
  // move of one to a pose (grid-safe; players in a car or at a car door, dead ones and cars a carrier holds stay). For
  // blending a correction in (client.cpp)
-@@ -296,7 +324,8 @@
+@@ -296,7 +325,8 @@
      int32_t x, y, z;
      int32_t rot;
  };
@@ -115,7 +120,7 @@
  void SetPose(const Pose& p);
  // A correction smoothed in the drawing only (PortInterp::SetOffset): a ped's on foot or a car's drawn offset from the
  // game's place after this step, raw Fix16 and Ang16, eased out over <ease> steps; false: none of that id. DrawnOffset:
-@@ -351,29 +380,30 @@
+@@ -351,29 +381,30 @@
  // --- Over the frame (overlay.cpp) ---
  
  void DrawOverlay(); // the game calls it while drawing (Game::Draw, gPortDrawOverlay)

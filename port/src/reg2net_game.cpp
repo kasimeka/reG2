@@ -87,6 +87,7 @@ unsigned port_FrameCount();
 unsigned long long port_NowNs();
 double port_ClockSpeed();
 bool port_PadMode();
+bool port_TouchMode();
 bool port_ScoresHeld();
 unsigned short port_TypedChar(int dik);
 FILE* port_fopen(const char* path, const char* mode);
@@ -242,6 +243,7 @@ const reg2client::Host kHost = {
     .input =
         {
             .PadMode = port_PadMode,
+            .TouchMode = port_TouchMode,
             .ScoresHeld = port_ScoresHeld,
             .TypedChar = port_TypedChar,
         },

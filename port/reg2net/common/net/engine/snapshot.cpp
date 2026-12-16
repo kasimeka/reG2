@@ -280,6 +280,13 @@ bool net::engine::PadMode()
     return port_PadMode();
 }
 
+bool port_TouchMode(); // the host's touch controls (reG2's PortTouch::Shown)
+
+bool net::engine::TouchMode()
+{
+    return port_TouchMode();
+}
+
 void net::engine::IdleWait()
 {
     // The game spins on its message loop and RunGameFrame until winmain.cpp's sMatchStartTime, as the original does,

@@ -37,7 +37,11 @@ const unsigned kFrameLoop[] = {0x706630, 0x706B50, 0x706B5C, 0x706798, 0x706B60,
 // a restore wrote a byte into the next heap block's header, which glibc's malloc noticed later and macOS's didn't),
 // the sprite mask cache (gSpriteMaskCache: which drawn texture holds a car with its deltas, lights and damage; a
 // restore put back entries for textures since drawn again, so a car showed an old image, a police car's lights lit
-// and not flashing, until the entry went), and the game's scratch pointers into its pools, map and tables (the
+// and not flashing, until the entry went), the texture cache (gTextureCache_15D8: what is drawn with which texture,
+// and the HUD's rolling digits: the slots RegisterDigits hands out, each slot's palette and roll; a restore took
+// mNextDigitIdx back while the counters given slots since kept theirs, so the next registration gave them out again,
+// and two counters coloured each other's digits: a player's score in another's colours, more of it every rollback),
+// and the game's scratch pointers into its pools, map and tables (the
 // last ped processed, a collision's sprite, the blocks around one, a car's info: Ped*, Car*, Sprite*, Object*,
 // gmp_*, CarInfo_2C*, ModelPhysics* globals), and the script interpreter's cursor (gBasePtr: the command it is
 // at, anywhere in the script's data; taken when the set was, it was the last game's script, freed, and a restore wrote
@@ -50,7 +54,7 @@ const unsigned kNoPointee[] = {0x676170, 0x675F98, 0x67AF1C, 0x675C30, 0x677938,
                                0x6F5F98, 0x6F5FB0, 0x6F6054, 0x6F6060, 0x6F606C, 0x6F6070, 0x6F6078, 0x6F6080,
                                0x6F6084, 0x6F6088, 0x6F608C, 0x6F61E8, 0x6F6478, 0x6F8F8C, 0x6FE0E4, 0x6FE258,
                                0x6FEDDC, 0x6FF53C, 0x703814, 0x7041A8, 0x704274, 0x7043D4, 0x7043F0, 0x704410,
-                               0x704418, 0x6F8070};
+                               0x704418, 0x6F8070, 0x705064};
 
 // The lists above sorted once, for a binary search: AddGlobals asks of every registered global, at every save and
 // restore

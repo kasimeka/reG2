@@ -79,6 +79,7 @@ void OfferMenu(int ready, const char* vote);
 // arrows and Enter
 void SetRoundPad(bool results);
 bool PadMode(); // the gamepad gave the last input: the hints name its buttons
+bool TouchMode(); // the touch controls are on the screen: the hints name theirs
 void IdleWait(); // while the game waits for its next step: a millisecond's sleep when that is more than 1 ms away
 // The real milliseconds a server may wait on the network before its next step: until about 2 ms before it is due (0
 // when that is closer), IdleWait doing the rest as for any wait, so that the steps keep their timing
