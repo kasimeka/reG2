@@ -5,5 +5,10 @@
 
 const char* port_BuildId()
 {
+#ifdef __ANDROID__
+    // The comparison build only: the public server (reG2 0.10.0) plays with its own release alone, and the netcode is
+    // the same
+    return "0.10.0 93de89380a";
+#endif
     return GTA2_COMMIT[0] ? GTA2_VERSION " " GTA2_COMMIT : GTA2_VERSION;
 }
