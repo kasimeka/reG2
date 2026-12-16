@@ -500,6 +500,7 @@ void ClearShotVis();
 extern int gShotsKept, gShotsMade, gShotsRemoved, gShotsBeyond; // for the log
 
 // This game's live cars and peds (a mapped one may have been removed by the game since; stats.cpp)
+typedef FixedVector<CarPtr, kMaxCars> PoolCars; // the car pool's, in its list's order
 typedef FixedSet<CarPtr, kMaxCarsHere> LiveCars;
 typedef FixedSet<PedPtr, kMaxPeds> LivePeds;
 void LiveEntities(LiveCars& cars, LivePeds& peds); // every car (carriages too) and ped of this game, in place of theirs

@@ -626,7 +626,7 @@ void net::engine::ComfortCorrection(uint32_t id, float blocks, float x, float y)
     }
 }
 
-void net::engine::ComfortCarTurns(const std::vector<CarPtr>& cars, const std::vector<int>& order)
+void net::engine::ComfortCarTurns(std::span<const CarPtr> cars, std::span<const int> order)
 {
     if (!ComfortOn() || gSlot < 0)
     {

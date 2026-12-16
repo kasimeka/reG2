@@ -62,8 +62,12 @@ void Update(CarPtr car)
 
 void UpdateCars()
 {
-    std::vector<CarPtr> cars;
-    std::vector<net::CarMotion> motion;
+    // Static: a few KB, every tick
+    static net::engine::PoolCars cars;
+    static net::FixedVector<net::CarMotion, net::kMaxOrderedCars> motion;
+    static net::FixedVector<int, net::kMaxOrderedCars> order;
+    cars.clear();
+    motion.clear();
     for (CarPtr c = gCar_BC_Pool->mPool.GetFirstUsed(); c; c = c->mpNext)
     {
         cars.push_back(c);
@@ -73,8 +77,8 @@ void UpdateCars()
     {
         ForgetFreedHitter(c);
     }
-    std::vector<int> order;
-    if (!net::CarOrder(motion, order))
+    order.resize(cars.size());
+    if (!net::CarOrder(motion.data(), (int)motion.size(), order.data()))
     {
         // The pool's own walk (Pool::UpdatePool) through Update: after a tick in another order, a car can hold a hitter
         // that came after it then and frees itself before it now (despawned_6, which CarAI::ManageCollisions reads on)
@@ -87,9 +91,14 @@ void UpdateCars()
         }
         return;
     }
-    net::engine::ComfortCarTurns(cars, order);
+    net::engine::ComfortCarTurns(std::span<const CarPtr>(cars.data(), cars.size()), std::span<const int>(order.data(), order.size()));
     gCar_BC_Pool->mPool.field_X_count = 0;
-    const std::unordered_set<CarPtr> before(cars.begin(), cars.end());
+    static net::FixedSet<CarPtr, net::kMaxOrderedCars> before;
+    before.clear();
+    for (CarPtr c : cars)
+    {
+        before.insert(c);
+    }
     for (int i : order)
     {
         if (InPool(cars[i])) // not freed by another car's update
@@ -98,7 +107,8 @@ void UpdateCars()
         }
     }
     // The cars appended during the update, after the last of those before it, as the pool's own walk reaches them
-    std::vector<CarPtr> appended;
+    static net::engine::PoolCars appended;
+    appended.clear();
     for (CarPtr c = gCar_BC_Pool->mPool.GetFirstUsed(); c; c = c->mpNext)
     {
         if (before.count(c))

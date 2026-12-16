@@ -55,7 +55,8 @@ bool IsParamedic(PedPtr p)
 }
 
 // A car reference of this game's (CarRef) as the server's
-int32_t ServerCarRef(int32_t ref, const std::unordered_map<int32_t, int32_t>& toServer)
+template <class Map>
+int32_t ServerCarRef(int32_t ref, const Map& toServer)
 {
     auto it = toServer.find(ref);
     return it != toServer.end() ? it->second : ref ? -1 : 0;
@@ -69,13 +70,20 @@ namespace
 template <class Fn> void ForEachPair(const Snapshot& snap, const Snapshot& here, Fn fn, uint64_t* missing, bool tally)
 {
     using namespace net::engine;
-    std::unordered_map<uint32_t, const EntityState*> byId;
+    // Static, cleared each time: a few hundred KB. <here> is at most a whole world's capture (its pools' 306 cars, 200
+    // peds, and its pickups)
+    static net::FixedMap<uint32_t, const EntityState*, 4096> byId;
+    static net::FixedMap<int32_t, int32_t, 2 * kMaxCarsHere> carToServer; // this game's CarRef -> the server's
+    static net::FixedMap<int32_t, int32_t, 2 * kMaxCarsHere> carIdToServer; // this game's net ids -> the server's
+    static net::FixedMap<int32_t, int32_t, 2 * kMaxPeds> pedIdToServer;
+    byId.clear();
+    carToServer.clear();
+    carIdToServer.clear();
+    pedIdToServer.clear();
     for (const EntityState& e : here.entities)
     {
         byId[e.id] = &e;
     }
-    std::unordered_map<int32_t, int32_t> carToServer; // this game's CarRef -> the server's
-    std::unordered_map<int32_t, int32_t> carIdToServer, pedIdToServer; // this game's net ids -> the server's
     for (const auto& kv : ReplicaCars())
     {
         carToServer[CarRef(kv.second)] = (int32_t)(kv.first - kCarIdBase) + 1;
@@ -90,7 +98,7 @@ template <class Fn> void ForEachPair(const Snapshot& snap, const Snapshot& here,
     {
         PedStateRefFields(&pedRefs, &carRefs);
     }
-    const auto toServer = [](int32_t id, const std::unordered_map<int32_t, int32_t>& map) {
+    const auto toServer = [](int32_t id, const auto& map) {
         auto it = map.find(id);
         return id < (int32_t)kPedIdBase && id < (int32_t)kCarIdBase ? id : it != map.end() ? it->second : -1; // players: the same
     };
@@ -188,8 +196,18 @@ bool Predicted(uint32_t type, size_t f)
 // The players and the cars they sit in (and the world): what the user sees corrected, a few entities to capture
 bool net::engine::Differs(const Snapshot& snap)
 {
-    Snapshot players, here;
-    std::vector<uint32_t> cars;
+    // The snapshot's world and players, and this game's: at most a world, kMaxPlayers players and a car each, their
+    // storage made once
+    const auto make = [] {
+        Snapshot s;
+        s.entities.reserve(1 + 2 * kMaxPlayers);
+        return s;
+    };
+    static Snapshot players = make(), here = make();
+    static FixedVector<uint32_t, kMaxPlayers + 1> cars;
+    players.entities.clear();
+    here.entities.clear();
+    cars.clear();
     for (const EntityState& e : snap.entities)
     {
         if (e.type == kEntityWorld || e.type == kEntityPlayer)

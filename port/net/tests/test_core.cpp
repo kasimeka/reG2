@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <functional>
+#include <queue>
 #include <vector>
 
 
@@ -740,6 +742,99 @@ void TestCarOrder()
     CHECK(net::CarOrder(cars, order) && order == std::vector<int>({2, 1, 0, 3})); // a convoy, its head first
     cars = {{10, 10, 0.2f, 0.2f}, {11, 10, 0.2f, -0.2f}, {11, 9, -0.2f, -0.2f}, {10, 9, -0.2f, 0.2f}};
     CHECK(net::CarOrder(cars, order) && order.size() == 4); // a ring: each one once
+    // The order a server and its clients both take: as the first implementation's (lists and a priority queue), over
+    // crowds of every size, rings and convoys among them
+    const auto reference = [](const std::vector<net::CarMotion>& c, std::vector<int>& out) {
+        const int n = (int)c.size();
+        out.clear();
+        std::vector<int> moving;
+        for (int i = 0; i < n; i++)
+        {
+            if (c[i].vx * c[i].vx + c[i].vy * c[i].vy > 1.0f / 256 / 256)
+            {
+                moving.push_back(i);
+            }
+        }
+        std::vector<std::vector<int>> after(n);
+        std::vector<int> waits(n, 0);
+        for (int a : moving)
+        {
+            for (int b : moving)
+            {
+                const float dx = c[b].x - c[a].x, dy = c[b].y - c[a].y;
+                if (a != b && dx * dx + dy * dy <= 9 && dx * c[a].vx + dy * c[a].vy > 0 && dx * c[b].vx + dy * c[b].vy > 0)
+                {
+                    after[b].push_back(a);
+                    waits[a]++;
+                }
+            }
+        }
+        std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+        for (int i = 0; i < n; i++)
+        {
+            if (!waits[i])
+            {
+                ready.push(i);
+            }
+        }
+        std::vector<bool> done(n, false);
+        int next = 0;
+        while ((int)out.size() < n)
+        {
+            int i;
+            if (!ready.empty())
+            {
+                i = ready.top();
+                ready.pop();
+            }
+            else
+            {
+                while (done[next])
+                {
+                    next++;
+                }
+                i = next;
+            }
+            if (done[i])
+            {
+                continue;
+            }
+            done[i] = true;
+            out.push_back(i);
+            for (int a : after[i])
+            {
+                if (--waits[a] == 0 && !done[a])
+                {
+                    ready.push(a);
+                }
+            }
+        }
+    };
+    uint32_t rng = 99;
+    const auto unit = [&] { return rng = rng * 1103515245u + 12345u, (float)((rng >> 8) % 10000) / 10000.0f; };
+    for (int round = 0; round < 3000; round++)
+    {
+        const int n = round % 7 == 0 ? (int)(unit() * net::kMaxOrderedCars) : (int)(unit() * 40);
+        const float area = 2 + unit() * 20; // crowded or spread
+        cars.assign((size_t)n, net::CarMotion{});
+        for (net::CarMotion& m : cars)
+        {
+            m = {unit() * area, unit() * area, (unit() - 0.5f) * 0.6f, (unit() - 0.5f) * 0.6f};
+            if (unit() < 0.2f)
+            {
+                m.vx = m.vy = 0; // parked
+            }
+        }
+        std::vector<int> want;
+        reference(cars, want);
+        bool reordered = false;
+        for (int i = 0; i < n; i++)
+        {
+            reordered = reordered || want[(size_t)i] != i;
+        }
+        CHECK(net::CarOrder(cars, order) == reordered);
+        CHECK(order == want);
+    }
     printf("car order ok\n");
 }
 
