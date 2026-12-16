@@ -3,7 +3,9 @@
 #include "internal.hpp"
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string.h>
+#include "../core/fixed.hpp"
 #include "reg2client/game.hpp"
 #include "reg2client/host.hpp"
 #include "reg2client/rand/state.hpp"
@@ -72,6 +74,24 @@ bool FrameLoop(unsigned og)
     static const auto sSorted = Sorted(kFrameLoop);
     return std::binary_search(sSorted.begin(), sSorted.end(), og);
 }
+
+// The part of a global's pointee only a new game writes, before the set is taken: left out of the set. The script
+// manager's preloaded mission scripts (mMissionScriptData, mMissionBasePointers: ScriptManager's constructor and
+// LoadSubScripts write them, LoadMissionScript copies from them), 715 KB of the 3.4 MB of every save and restore
+struct Span
+{
+    size_t from, to;
+};
+
+std::optional<Span> LoadedOnly(unsigned og)
+{
+    const unsigned kScriptManager = 0x6F8060;
+    if (og != kScriptManager)
+    {
+        return std::nullopt;
+    }
+    return Span{Layouts().ScriptManager.mMissionScriptData, Layouts().ScriptManager.mMissionStartCmd};
+}
 } // namespace
 
 // The registry's globals from <from> to <to>, and what they point to
@@ -93,7 +113,15 @@ static void AddGlobals(std::vector<net::engine::Block>& blocks, size_t from, siz
         {
             unsigned char* p;
             memcpy(&p, g.mVar, sizeof(p));
-            if (p)
+            const std::optional<Span> out = LoadedOnly(g.mOgAddr);
+            if (p && out)
+            {
+                NET_CHECK(out->from < out->to && out->to <= g.mPointeeSize, "a loaded-only span within its pointee");
+                Block before = {p, out->from, g.mName}, after = {p + out->to, g.mPointeeSize - out->to, g.mName};
+                blocks.push_back(before);
+                blocks.push_back(after);
+            }
+            else if (p)
             {
                 Block pb = {p, g.mPointeeSize, g.mName};
                 blocks.push_back(pb);
