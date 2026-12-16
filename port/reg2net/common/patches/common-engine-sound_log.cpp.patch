@@ -1,5 +1,5 @@
---- a/net/engine/sound_log.cpp
-+++ b/net/engine/sound_log.cpp
+--- a/common/net/engine/sound_log.cpp
++++ b/common/net/engine/sound_log.cpp
 @@ -12,10 +12,28 @@
  #include <vector>
  #include "reg2client/game.hpp"

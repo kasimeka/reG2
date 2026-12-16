@@ -1,6 +1,6 @@
 --- /dev/null
-+++ b/net/transport/threaded.cpp
-@@ -0,0 +1,203 @@
++++ b/common/net/transport/threaded.cpp
+@@ -0,0 +1,204 @@
 +// reg2client: a client's transport on its own thread (transport.hpp, CreateThreaded). The thread alone touches the
 +// transport underneath, servicing it continuously, so ENet's acks, resends and pings go out and come in while the game
 +// thread is busy drawing or simulating; the game thread trades events and sends with it through two bounded lock-free
@@ -105,7 +105,8 @@
 +
 +    bool Send(uint32_t peer, uint8_t channel, const void* data, size_t size, bool reliable) override
 +    {
-+        if (!reliable && size > net::MaxPayload())
++        // What the transport underneath refuses (enet_peer_send past the host's packet cap), refused here at once
++        if ((!reliable && size > net::MaxPayload()) || size > net::kMaxPacket)
 +        {
 +            return false;
 +        }

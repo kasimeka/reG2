@@ -1,5 +1,5 @@
---- a/net/engine/engine.hpp
-+++ b/net/engine/engine.hpp
+--- a/common/net/engine/engine.hpp
++++ b/common/net/engine/engine.hpp
 @@ -227,6 +227,15 @@
  void SetNetPanel(const std::vector<std::string>& lines);
  // One line drawn large in the middle of the frame (the game's message font) until changed; empty: none

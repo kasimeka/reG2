@@ -1,5 +1,5 @@
---- a/net/transport/transport.hpp
-+++ b/net/transport/transport.hpp
+--- a/common/net/transport/transport.hpp
++++ b/common/net/transport/transport.hpp
 @@ -21,6 +21,7 @@
      uint32_t peer = 0; // stable while connected; reused after a disconnect
      uint8_t channel = 0;

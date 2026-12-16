@@ -1,5 +1,5 @@
---- a/net/transport/enet_transport.cpp
-+++ b/net/transport/enet_transport.cpp
+--- a/common/net/transport/enet_transport.cpp
++++ b/common/net/transport/enet_transport.cpp
 @@ -238,5 +238,5 @@
          return NULL;
      }

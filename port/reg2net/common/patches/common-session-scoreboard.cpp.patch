@@ -1,5 +1,5 @@
 --- /dev/null
-+++ b/net/session/scoreboard.cpp
++++ b/common/net/session/scoreboard.cpp
 @@ -0,0 +1,24 @@
 +// reg2client: net::Scoreboard (session.hpp), which reG2 defines in session/server.cpp, for the client without the server.
 +#include "session.hpp"

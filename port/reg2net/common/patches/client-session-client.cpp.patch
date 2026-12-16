@@ -1,5 +1,5 @@
---- a/net/session/client.cpp
-+++ b/net/session/client.cpp
+--- a/client/net/session/client.cpp
++++ b/client/net/session/client.cpp
 @@ -3,6 +3,7 @@
  #include "client.hpp"
  #include "env.hpp"

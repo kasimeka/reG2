@@ -1,5 +1,5 @@
---- a/net/engine/scoreboard.cpp
-+++ b/net/engine/scoreboard.cpp
+--- a/common/net/engine/scoreboard.cpp
++++ b/common/net/engine/scoreboard.cpp
 @@ -343,6 +343,11 @@
      gStandingsType = gameType;
  }

@@ -1,5 +1,5 @@
---- a/net/engine/members.hpp
-+++ b/net/engine/members.hpp
+--- a/common/net/engine/members.hpp
++++ b/common/net/engine/members.hpp
 @@ -3,6 +3,7 @@
  // state and char (ped_state.cpp) are such tables.
  #pragma once

@@ -1,5 +1,5 @@
---- a/net/engine/netplay.cpp
-+++ b/net/engine/netplay.cpp
+--- a/common/net/engine/netplay.cpp
++++ b/common/net/engine/netplay.cpp
 @@ -10,9 +10,9 @@
  #include <string.h>
  #include "reg2client/game.hpp"

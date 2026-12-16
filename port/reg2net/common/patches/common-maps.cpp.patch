@@ -1,5 +1,5 @@
---- a/net/maps.cpp
-+++ b/net/maps.cpp
+--- a/common/net/maps.cpp
++++ b/common/net/maps.cpp
 @@ -1,7 +1,7 @@
  // port/net (port/docs/netcode.md, "Running"): see maps.hpp.
  #include "maps.hpp"
@@ -28,7 +28,20 @@
      if (!f)
      {
          return -1;
-@@ -44,7 +41,7 @@
+@@ -33,18 +30,16 @@
+     fclose(f);
+     return net::ScriptPlayerPeds(data.data(), n);
+ }
++} // namespace
+ 
+-// data/<name>.mmp's files into <g> ([MapFiles] GMPFile, STYFile, SCRFile) and the players it is made for into <players>
+-// (net::MapPlayers); false: no such map (printed if <required>), one of its files missing, names a client would refuse
+-// (net::BareFileName) or a script without players, printed
+-bool ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required, int* players)
++bool net::ReadMmp(const std::string& name, net::engine::NetworkGame& g, bool required, int* players)
+ {
+     if (!net::BareFileName(name, ""))
+     {
          fprintf(stderr, "net: %s: a map's name is letters, digits, - and _ (at most %u)\n", name.c_str(), (unsigned)net::kMaxFileName);
          return false;
      }
@@ -37,7 +50,7 @@
      if (!f)
      {
          if (required)
-@@ -98,7 +95,7 @@
+@@ -98,7 +93,7 @@
      bool found = true;
      for (const std::string* file : {&g.gmp, &g.sty, &g.scr})
      {
@@ -46,7 +59,16 @@
          if (data)
          {
              fclose(data);
-@@ -123,37 +120,11 @@
+@@ -113,7 +108,7 @@
+     {
+         return false;
+     }
+-    const int peds = ScriptPlayerPeds(g.scr);
++    const int peds = ::ScriptPlayerPeds(g.scr); // this file's, not net::'s of the script data
+     *players = net::MapPlayers(peds, playerCount);
+     if (*players < 1)
+     {
+@@ -123,37 +118,9 @@
      return true;
  }
  
@@ -76,8 +98,8 @@
 -    }
 -    return maps;
 -}
- } // namespace
- 
+-} // namespace
+-
  bool net::Playable(const std::string& name, const std::string& gmp, const char* then)
  {
 -    FILE* f = fopen(("data/" + gmp).c_str(), "rb"); // the port's: whatever the case, as the game opens it
@@ -85,7 +107,7 @@
      std::vector<uint8_t> data;
      if (f)
      {
-@@ -191,7 +162,7 @@
+@@ -191,7 +158,7 @@
      {
          return name;
      }
@@ -94,7 +116,7 @@
      if (!f)
      {
          return name;
-@@ -233,89 +204,3 @@
+@@ -233,89 +200,3 @@
      }
      return title.empty() ? name : title;
  }

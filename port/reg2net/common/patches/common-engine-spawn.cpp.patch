@@ -1,5 +1,5 @@
---- a/net/engine/spawn.cpp
-+++ b/net/engine/spawn.cpp
+--- a/common/net/engine/spawn.cpp
++++ b/common/net/engine/spawn.cpp
 @@ -10,6 +10,8 @@
  #include "reg2client/hooks.hpp"
  #include "reg2client/rand/state.hpp"

@@ -1,5 +1,5 @@
---- a/net/engine/ped_state.cpp
-+++ b/net/engine/ped_state.cpp
+--- a/common/net/engine/ped_state.cpp
++++ b/common/net/engine/ped_state.cpp
 @@ -42,12 +42,12 @@
  #undef PM
  const size_t kValueCount = sizeof(kValues) / sizeof(kValues[0]);
