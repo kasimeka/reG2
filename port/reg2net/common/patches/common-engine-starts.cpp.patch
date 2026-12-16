@@ -1,0 +1,91 @@
+--- a/common/net/engine/starts.cpp
++++ b/common/net/engine/starts.cpp
+@@ -15,10 +15,12 @@
+ const u8 kRestartZone = 0x10;
+ const int kMostZones = 40; // as many as Map_0x370::GetNextZoneOfTypeRoundRobin turns through
+ 
++typedef net::FixedVector<gmp_map_zone*, kMostZones> Zones;
++
+ // The map's restart zones in order, without moving the game's turn (its round robin is the script's and the respawns')
+-std::vector<gmp_map_zone*> RestartZones()
++Zones RestartZones()
+ {
+-    std::vector<gmp_map_zone*> zones;
++    Zones zones;
+     if (!gMap_0x370 || !gMap_0x370->mpZoneData || !gMap_0x370->mpZones)
+     {
+         return zones;
+@@ -48,15 +50,23 @@
+     }
+ };
+ 
+-bool SlotBlock(const std::vector<gmp_map_zone*>& zones, int first, int slot, s32* x, s32* y, s32* z)
++typedef net::FixedVector<net::SpawnZone, kMostZones> Rects;
++
++Rects RectsOf(const Zones& zones)
+ {
+-    std::vector<net::SpawnZone> rects;
++    Rects rects;
+     for (gmp_map_zone* zone : zones)
+     {
+         rects.push_back(net::SpawnZone{zone->mX, zone->mY, zone->mW, zone->mH});
+     }
++    return rects;
++}
++
++bool SlotBlock(const Zones& zones, int first, int slot, s32* x, s32* y, s32* z)
++{
++    const Rects rects = RectsOf(zones);
+     int bx = 0, by = 0, bz = 0;
+-    if (!net::SpawnBlock(rects, first, slot, MapGround(), &bx, &by, &bz))
++    if (!net::SpawnBlock(std::span<const net::SpawnZone>(rects.data(), rects.size()), first, slot, MapGround(), &bx, &by, &bz))
+     {
+         return false;
+     }
+@@ -80,9 +90,11 @@
+ }
+ 
+ // Where the other living players are, but <slot>: a wasted one's ped waits at its restart zone already
+-std::vector<net::SpawnPlace> OtherPlayers(int slot)
++typedef net::FixedVector<net::SpawnPlace, net::kMaxPlayers> Places;
++
++Places OtherPlayers(int slot)
+ {
+-    std::vector<net::SpawnPlace> others;
++    Places others;
+     for (s32 i = 0; gGame_0x40 && i < gGame_0x40->mNumPlayers; i++)
+     {
+         PlayerPtr p = gGame_0x40->mPlayers[i];
+@@ -100,17 +112,16 @@
+ bool StartBlock(PedPtr ped, gmp_map_zone* zone, s32* x, s32* y, s32* z)
+ {
+     const int slot = SlotOf(NULL, ped);
+-    const std::vector<gmp_map_zone*> zones = RestartZones();
++    const Zones zones = RestartZones();
+     for (size_t i = 0; slot >= 0 && i < zones.size(); i++)
+     {
+         if (zones[i] == zone)
+         {
+-            std::vector<net::SpawnZone> rects;
+-            for (gmp_map_zone* r : zones)
+-            {
+-                rects.push_back(net::SpawnZone{r->mX, r->mY, r->mW, r->mH});
+-            }
+-            return SlotBlock(zones, net::SafeZone(rects, (int)i, OtherPlayers(slot)), slot, x, y, z);
++            const Rects rects = RectsOf(zones);
++            const Places others = OtherPlayers(slot);
++            const int safe = net::SafeZone(std::span<const net::SpawnZone>(rects.data(), rects.size()), (int)i,
++                                           std::span<const net::SpawnPlace>(others.data(), others.size()));
++            return SlotBlock(zones, safe, slot, x, y, z);
+         }
+     }
+     return false; // not a player's, or not a restart zone: the game's own spot
+@@ -119,7 +130,7 @@
+ // Game::BootGame, after the script's PLAYER_PEDs: the k-th player without a ped at the k-th restart zone
+ void ExtraPlayerPeds()
+ {
+-    const std::vector<gmp_map_zone*> zones = RestartZones();
++    const Zones zones = RestartZones();
+     uint32_t looks = 0;
+     for (s32 i = 0; i < gGame_0x40->mNumPlayers; i++)
+     {

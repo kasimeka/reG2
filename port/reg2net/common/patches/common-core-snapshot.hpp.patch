@@ -1,0 +1,32 @@
+--- a/common/net/core/snapshot.hpp
++++ b/common/net/core/snapshot.hpp
+@@ -41,6 +41,9 @@
+     uint32_t tick = 0;
+     std::vector<EntityState> entities; // sorted by id
+ };
++// The most entities a client takes in a snapshot: its storage for each is reserved this many when it starts (a game
++// has at most 10 players, 306 cars, 200 peds, and its pickups, trains and shots; a client's area sees a part of them)
++const size_t kMaxSnapshotEntities = 1024;
+ 
+ void SortById(Snapshot& snap);
+ 
+@@ -54,7 +57,8 @@
+ // snapshots, without making them (the server prices every entity of every snapshot this way)
+ size_t EntryBits(const Schema& schema, const EntityState* from, const EntityState& to);
+ 
+-// The receiving side: <from> must be the same baseline the sender used. False on a malformed delta.
++// The receiving side: <from> must be the same baseline the sender used. False on a malformed delta, or one of more
++// than <most> entities (a client's kMaxSnapshotEntities). Into <to>'s and <check>'s storage as they have it.
+ // <check>, when the sender added its hashes: each entity of <to> that doesn't match, and how it came (DeltaCheck)
+ struct DeltaCheck
+ {
+@@ -68,7 +72,8 @@
+     std::vector<size_t> bad; // indices into <to>
+     std::vector<uint8_t> how; // per entity of <to>
+ };
+-bool ReadDelta(BitReader& r, const Schema& schema, const Snapshot& from, Snapshot& to, DeltaCheck* check = nullptr);
++bool ReadDelta(BitReader& r, const Schema& schema, const Snapshot& from, Snapshot& to, DeltaCheck* check = nullptr,
++               size_t most = SIZE_MAX);
+ uint16_t EntityHash(const Schema& schema, const EntityState& e);
+ // " name=value" for each field of <e>, with " (was v)" where <was> (its baseline, or NULL) differs: for the logs
+ std::string DescribeFields(const Schema& schema, const EntityState& e, const EntityState* was);

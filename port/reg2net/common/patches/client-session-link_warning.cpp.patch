@@ -1,0 +1,51 @@
+--- a/client/net/session/link_warning.cpp
++++ b/client/net/session/link_warning.cpp
+@@ -3,7 +3,7 @@
+ 
+ void net::LinkWarning::Reset()
+ {
+-    mArrivals.clear();
++    mFirst = mCount = 0;
+     mLastTick = 0;
+     mSlowSinceMs = -1;
+     mCatchUpMs = -1;
+@@ -14,7 +14,12 @@
+ {
+     // Scattered loss: a longer skip is a gap (Update), a new game's or a resync's
+     const uint32_t lost = mLastTick && tick > mLastTick && tick - mLastTick <= 4 ? tick - mLastTick - 1 : 0;
+-    mArrivals.push_back(Arrival{nowMs, lost});
++    if (mCount == kMaxArrivals)
++    {
++        mFirst = (mFirst + 1) % kMaxArrivals;
++        mCount--;
++    }
++    mArrivals[(mFirst + mCount++) % kMaxArrivals] = Arrival{nowMs, lost};
+     mLastTick = tick;
+     mLastSnapshotMs = nowMs;
+ }
+@@ -26,9 +31,10 @@
+ 
+ net::LinkLevel net::LinkWarning::Update(long long nowMs, bool connected, bool synced, uint32_t pingMs)
+ {
+-    while (!mArrivals.empty() && nowMs - mArrivals.front().ms > kWindowMs)
++    while (mCount && nowMs - mArrivals[mFirst].ms > kWindowMs)
+     {
+-        mArrivals.pop_front();
++        mFirst = (mFirst + 1) % kMaxArrivals;
++        mCount--;
+     }
+     // The catch-ups that follow a sync (the lead settling) or a frame of ours that took long are not the connection's
+     if (synced && !mWasSynced)
+@@ -60,10 +66,10 @@
+ 
+     const long long gapMs = synced ? nowMs - mLastSnapshotMs : 0;
+     uint32_t received = 0, lost = 0;
+-    for (const Arrival& a : mArrivals)
++    for (int i = 0; i < mCount; i++)
+     {
+         received++;
+-        lost += a.lost;
++        lost += mArrivals[(mFirst + i) % kMaxArrivals].lost;
+     }
+     const bool lossy = synced && received + lost >= 10 && lost * 100 >= (received + lost) * kLossPercent;
+     const bool slowPing = pingMs && pingMs > mBaseline * 3 / 2 + 80;

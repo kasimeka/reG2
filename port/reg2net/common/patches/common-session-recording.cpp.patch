@@ -1,0 +1,52 @@
+--- a/common/net/session/recording.cpp
++++ b/common/net/session/recording.cpp
+@@ -4,6 +4,7 @@
+ // its size and bytes), then per frame: tick, checksum, event count, and per event its type, peer, channel, size and bytes.
+ // Little-endian 32-bit numbers throughout.
+ #include "recording.hpp"
++#include <span>
+ #include <stdlib.h>
+ #include <string.h>
+ #if defined(_WIN32)
+@@ -62,11 +63,11 @@
+ }
+ 
+ // Each event's type, its peer (a server's), channel, size and bytes; the bytes written
+-uint64_t PutEvents(FILE* f, const std::vector<net::TransportEvent>& events, bool peers)
++uint64_t PutEvents(FILE* f, const net::TransportEvent* events, size_t count, bool peers)
+ {
+     uint64_t bytes = 4;
+-    Put(f, (uint32_t)events.size());
+-    for (const net::TransportEvent& e : events)
++    Put(f, (uint32_t)count);
++    for (const net::TransportEvent& e : std::span(events, count))
+     {
+         Put(f, (uint32_t)e.type);
+         if (peers)
+@@ -206,7 +207,7 @@
+     return true;
+ }
+ 
+-void net::ClientRecorder::Frame(uint32_t frame, uint32_t rttMs, uint32_t input, const std::vector<TransportEvent>& events)
++void net::ClientRecorder::Frame(uint32_t frame, uint32_t rttMs, uint32_t input, const TransportEvent* events, size_t count)
+ {
+     if (!mFile)
+     {
+@@ -222,7 +223,7 @@
+     Put(mFile, frame);
+     Put(mFile, rttMs);
+     Put(mFile, input);
+-    mBytes += 12 + PutEvents(mFile, events, false);
++    mBytes += 12 + PutEvents(mFile, events, count, false);
+     fflush(mFile); // a crash keeps everything up to it
+ }
+ 
+@@ -325,7 +326,7 @@
+     }
+     Put(mFile, tick);
+     Put(mFile, check);
+-    mBytes += 8 + PutEvents(mFile, events, true);
++    mBytes += 8 + PutEvents(mFile, events.data(), events.size(), true);
+     fflush(mFile);
+ }
+ 

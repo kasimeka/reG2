@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/common/net/transport/threaded.cpp
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,221 @@
 +// reg2client: a client's transport on its own thread (transport.hpp, CreateThreaded). The thread alone touches the
 +// transport underneath, servicing it continuously, so ENet's acks, resends and pings go out and come in while the game
 +// thread is busy drawing or simulating; the game thread trades events and sends with it through two bounded lock-free
@@ -46,6 +46,10 @@
 +    {
 +        mHead.store(mHead.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 +    }
++    T& Slot(size_t i) // before either thread uses the ring
++    {
++        return mSlots[i];
++    }
 +
 +  private:
 +    std::array<T, N> mSlots{};
@@ -76,7 +80,7 @@
 +class ThreadedTransport : public net::Transport
 +{
 +  public:
-+    explicit ThreadedTransport(net::Transport* inner) : mInner(inner), mThread([this] { Run(); })
++    explicit ThreadedTransport(net::Transport* inner) : mInner(inner), mReserved(Reserve()), mThread([this] { Run(); })
 +    {
 +    }
 +    ~ThreadedTransport() override
@@ -140,6 +144,18 @@
 +    }
 +
 +  private:
++    // Every slot's buffer a packet's payload, before the thread starts: the steady traffic (snapshot parts, pings,
++    // commands) never grows one; a bigger reliable message grows its buffer once
++    bool Reserve()
++    {
++        for (size_t i = 0; i < kRingSize; i++)
++        {
++            mIn.Slot(i).data.reserve(net::kMaxPayload);
++            mOut.Slot(i).data.reserve(net::kMaxPayload);
++        }
++        return true;
++    }
++
 +    void Queue(Outgoing::Type type, uint32_t peer)
 +    {
 +        if (Outgoing* out = mOut.Back())
@@ -197,6 +213,7 @@
 +    Ring<Outgoing, kRingSize> mOut;
 +    std::atomic<uint32_t> mRtt{0};
 +    std::atomic<bool> mStop{false};
++    bool mReserved;
 +    std::thread mThread; // last: it starts once the rest is built
 +};
 +} // namespace

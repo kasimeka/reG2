@@ -1,0 +1,89 @@
+--- a/common/net/engine/sound_diag.cpp
++++ b/common/net/engine/sound_diag.cpp
+@@ -4,35 +4,29 @@
+ #include <math.h>
+ #include <stdio.h>
+ #include <string.h>
+-#include <string>
+ #include "reg2client/game.hpp"
+ #include "reg2client/hooks.hpp"
+ using namespace reg2client;
+ 
+ namespace
+ {
+-std::string Kinds(const u32* r)
++typedef net::FixedText<128> Text;
++
++Text Kinds(const u32* r)
+ {
+     u32 all = 0;
+     for (int k = 0; k < PortSoundStats::kKinds; k++)
+     {
+         all += r[k];
+     }
+-    char buf[128];
+-    snprintf(buf,
+-             sizeof(buf),
+-             "%u (spr %u wpn %u hit %u oth %u fade %u)",
+-             all,
+-             r[PortSoundStats::kSprite],
+-             r[PortSoundStats::kWeapon],
+-             r[PortSoundStats::kCollision],
+-             r[PortSoundStats::kOther],
+-             r[PortSoundStats::kReleasing]);
+-    return buf;
++    Text t;
++    t.Format("%u (spr %u wpn %u hit %u oth %u fade %u)", all, r[PortSoundStats::kSprite], r[PortSoundStats::kWeapon],
++             r[PortSoundStats::kCollision], r[PortSoundStats::kOther], r[PortSoundStats::kReleasing]);
++    return t;
+ }
+ 
+ // Whose camera the listener's entity follows: "p4 view", "p4 game", "p4 aux", else what it is
+-std::string ListenerCamera()
++Text ListenerCamera()
+ {
+     sound_objView s = gSound_obj;
+     if (!s.mType5Idx)
+@@ -42,7 +36,9 @@
+     AudioEntityView e = s.mAudioEntities[s.mType5Idx];
+     if (!e.mbUsed || !e.mpObj || e.mpObj->mObjectType != SoundObjectTypeEnum::Camera_0xBC_5)
+     {
+-        return "entity " + std::to_string(s.mType5Idx) + " not a camera's (used " + std::to_string(e.mbUsed) + ")";
++        Text t;
++        t.Format("entity %u not a camera's (used %d)", (unsigned)s.mType5Idx, (int)e.mbUsed);
++        return t;
+     }
+     CameraPtr c = e.mpObj->mpAny.pCamera_0xBC;
+     GamePtr g = gGame_0x40;
+@@ -56,14 +52,16 @@
+                                       NULL;
+         if (which)
+         {
+-            return "p" + std::to_string(i) + " " + which;
++            Text t;
++            t.Format("p%u %s", (unsigned)i, which);
++            return t;
+         }
+     }
+     return c ? "another camera" : "no camera";
+ }
+ // The audio entities in the order the sound processes them, by kind; muted (their object's mbStatus: skipped) and
+ // broken ones (unused, no object, an unknown kind) can't ask for anything
+-std::string Entities()
++Text Entities()
+ {
+     sound_objView s = gSound_obj;
+     u32 spr = 0, wpn = 0, other = 0, muted = 0, broken = 0;
+@@ -82,9 +80,9 @@
+         wpn += t == SoundObjectTypeEnum::Weapon_30_7;
+         other += t != SoundObjectTypeEnum::Sprite_1 && t != SoundObjectTypeEnum::Weapon_30_7;
+     }
+-    char buf[128];
+-    snprintf(buf, sizeof(buf), "%u (spr %u wpn %u oth %u, muted %u, broken %u)", s.m444CNAudioEntitiesCount, spr, wpn, other, muted, broken);
+-    return buf;
++    Text t;
++    t.Format("%u (spr %u wpn %u oth %u, muted %u, broken %u)", s.m444CNAudioEntitiesCount, spr, wpn, other, muted, broken);
++    return t;
+ }
+ } // namespace
+ 

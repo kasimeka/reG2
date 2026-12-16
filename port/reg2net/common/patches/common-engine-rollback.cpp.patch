@@ -8,7 +8,27 @@
  #include "world.hpp"
  #include "dev/dev.hpp"
  #include <algorithm>
-@@ -130,16 +131,16 @@
+@@ -45,8 +46,9 @@
+ // (Restorable)
+ const std::vector<net::engine::Block>& RollbackSet()
+ {
+-    static std::vector<net::engine::Block> sBlocks;
+-    std::vector<net::engine::Block> now = net::engine::WorldBlocks();
++    static std::vector<net::engine::Block> sBlocks, sNow; // the two trade storage on a retake: both keep theirs
++    std::vector<net::engine::Block>& now = sNow;
++    net::engine::WorldBlocks(now);
+     const long diff = FirstDifference(sBlocks, now);
+     if (diff >= 0)
+     {
+@@ -98,6 +100,7 @@
+ 
+ net::engine::SavedWorld::SavedWorld() : mImpl(new Impl())
+ {
++    mImpl->replicas = SaveReplicas(NULL); // its storage now, not at the first save
+ }
+ 
+ net::engine::SavedWorld::~SavedWorld()
+@@ -130,16 +133,16 @@
      // are. Restored, a volume changed in the pause menu would go back to the old one for good, and a loop started since the
      // snapshot's tick (a machine gun) played on with nothing left to stop it. Its audio entities, which follow game
      // objects, are restored.
@@ -32,7 +52,7 @@
      // The window's size is this machine's, not the world's: a resize since the save (its cameras' screen size, set only
      // on a change) would otherwise go back to the old one for good
      CameraPtr view = gGame_0x40 && gGame_0x40->mLocalPlayer ? &gGame_0x40->mLocalPlayer->mViewCamera : NULL;
-@@ -149,8 +150,8 @@
+@@ -149,8 +152,8 @@
      {
          gGame_0x40->SetScreenSize(screenW, screenH);
      }

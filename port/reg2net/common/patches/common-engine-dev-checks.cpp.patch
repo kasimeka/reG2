@@ -1,6 +1,47 @@
 --- a/common/net/engine/dev/checks.cpp
 +++ b/common/net/engine/dev/checks.cpp
-@@ -173,7 +173,7 @@
+@@ -70,7 +70,7 @@
+ std::unordered_map<const void*, LinkWas> gLinkWas; // every linked sprite as the last good pass saw it
+ 
+ // What is wrong with a grid link's sprite (NULL: nothing)
+-const char* WhatsWrong(SpritePtr sp, int type, const std::set<CarPtr>& cars, const std::set<CharPtr>& chars)
++const char* WhatsWrong(SpritePtr sp, int type, const LiveCars& cars, const std::set<CharPtr>& chars)
+ {
+     if (!sp)
+     {
+@@ -98,7 +98,7 @@
+     return NULL;
+ }
+ 
+-void ReportLink(const char* where, int cellX, int y, SpritePtr sp, int type, const char* wrong, const std::set<PedPtr>& peds)
++void ReportLink(const char* where, int cellX, int y, SpritePtr sp, int type, const char* wrong, const LivePeds& peds)
+ {
+     printf("net: CHECK frame %u %s: grid 1 cell (%d, %d) links sprite %p (type %d): %s\n", gDebugFrame, where, cellX, y, (void*)sp, type, wrong);
+     if (type == sprite_types_enum::ped_3 && sp && sp->mCharB4Ptr)
+@@ -154,26 +154,25 @@
+ bool GridsSound(const char* where)
+ {
+     static int sReported;
+-    std::set<CarPtr> cars;
+-    std::set<PedPtr> peds;
++    static LiveCars cars;
++    static LivePeds peds;
+     LiveEntities(cars, peds);
+     std::set<CharPtr> chars;
+     std::unordered_map<CharPtr, PedPtr> charPed;
+-    for (PedPtr p : peds)
+-    {
++    peds.ForEach([&](PedPtr p) {
+         if (p->mGameObject)
+         {
+             chars.insert(p->mGameObject);
+             charPed[p->mGameObject] = p;
+         }
+-    }
++    });
+     std::unordered_map<PedPtr, uint32_t> netIds;
+     for (auto& q : ReplicaPeds())
+     {
          netIds[q.second] = q.first;
      }
      std::unordered_map<const void*, LinkWas> now;
@@ -9,7 +50,18 @@
      for (int y = 0; rows && y < 256; y++)
      {
          for (GridCellPtr c = rows[y]; c; c = c->mpNext)
-@@ -458,18 +458,18 @@
+@@ -223,8 +222,8 @@
+     {
+         GridsSound(where);
+     }
+-    std::set<CarPtr> liveCars;
+-    std::set<PedPtr> livePeds;
++    static LiveCars liveCars; // static: a few KB, at every check
++    static LivePeds livePeds;
+     LiveEntities(liveCars, livePeds);
+     for (int i = 0; i < PlayerCount(); i++)
+     {
+@@ -458,18 +457,18 @@
      auto cellOk = [&](GridCellPtr c)
      {
          const size_t off = (size_t)((const char*)c - (const char*)cells);
@@ -31,7 +83,7 @@
          for (int y = 0; rows && y < 256; y++)
          {
              int n = 0, lastX = -1;
-@@ -512,7 +512,7 @@
+@@ -512,7 +511,7 @@
      SpriteGridPtr grids[] = {gSpriteGrid_1, gSpriteGrid_2, gSpriteGrid_3};
      for (SpriteGridPtr g : grids)
      {
@@ -40,7 +92,7 @@
          for (int y = 0; rows && y < 256; y++)
          {
              for (GridCellPtr c = rows[y]; c; c = c->mpNext)
-@@ -558,11 +558,11 @@
+@@ -558,11 +557,11 @@
      }
      gStaleChecks++;
      SpritePtr pool = gSpritePool->mPool.mPool;

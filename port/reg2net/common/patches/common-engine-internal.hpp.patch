@@ -17,7 +17,78 @@
  {
      int n = 0;
      for (; head && n < 64; head = head->mpNext)
-@@ -496,12 +497,12 @@
+@@ -409,10 +410,12 @@
+ 
+ // Trains (trains.cpp)
+ void CaptureTrains(Snapshot& out);
+-void TrainCars(std::vector<CarPtr>& out); // every carriage of this game's trains (only their leads are in the car pool's list)
++typedef FixedVector<CarPtr, 10 * kTrainCarriages> TrainCarList; // PublicTransport::mTrainArray's 10 trains
++void TrainCars(TrainCarList& out); // every carriage of this game's trains (only their leads are in the car pool's list), appended
+ // The server's state into this game's train of the same index, and its carriages by the server's car ids. False: this
+ // game's train differs (nothing applied)
+-bool ApplyTrain(const EntityState& e, std::vector<std::pair<uint32_t, CarPtr>>& carriages);
++typedef FixedVector<std::pair<uint32_t, CarPtr>, kTrainCarriages> TrainCarriages; // a train's: NetId, its car here
++bool ApplyTrain(const EntityState& e, TrainCarriages& carriages);
+ bool IsTrainModel(int model); // a car model that is a train's carriage (Car::IsTrainModel)
+ // A player driving a train sits in its lead: reversing makes the other end the lead and its driver and leaves the ped in
+ // its old carriage (Train::ReassignTrainHead), so the ped goes with the seat; one not aboard drives it no longer (guards.cpp)
+@@ -436,14 +439,24 @@
+ void StartPulledOut(PedPtr ped, CarPtr car, int door, const Fix16& x, const Fix16& y, const Fix16& z);
+ 
+ // A client's cars and peds (replica.cpp)
++// The cars a game has: its pool's, and its trains' carriages and towed trailers, which the pool's list leaves out
++const int kMaxCarsHere = kMaxCars + 64;
++// The server's cars and peds this game has, by NetId, and the game's own ids of them: at most the live ones once a
++// snapshot is applied, twice that room for the ones the game removed since (pruned at the next)
++typedef FixedMap<uint32_t, CarPtr, 2 * kMaxCarsHere> CarMap;
++typedef FixedMap<uint32_t, PedPtr, 2 * kMaxPeds> PedMap;
++typedef FixedMap<uint32_t, int32_t, 2 * kMaxCarsHere> CarIdMap;
++typedef FixedMap<uint32_t, int32_t, 2 * kMaxPeds> PedIdMap;
++// The server's pickups this game has: no more than a snapshot carries
++typedef FixedMap<uint32_t, ObjectPtr, kMaxSnapshotEntities> PickupMapType;
+ void ApplyCarsAndPeds(const Snapshot& snap);
+ CarPtr ReplicaCar(uint32_t netId); // this game's car for a server car, if it has one
+ PedPtr ReplicaPed(uint32_t netId); // and ped
+-const std::unordered_map<uint32_t, CarPtr>& ReplicaCars();
++const CarMap& ReplicaCars();
+ void ClearReplicas(); // a new game: nothing mapped (rounds.cpp)
+ void CorpseKept(PedPtr p); // gPortCorpseKept: a player's corpse kept at its respawn, for the server's to adopt here
+-const std::unordered_map<uint32_t, PedPtr>& ReplicaPeds();
+-void ReplicaPoses(std::vector<Pose>& out); // the cars and peds of Poses/SetPose
++const PedMap& ReplicaPeds();
++void ReplicaPoses(PoseList& out); // the cars and peds of Poses/SetPose
+ void SetReplicaPose(const Pose& p);
+ // The replica mapping, saved and restored with the world (rollback.cpp): an opaque copy
+ struct ReplicaState;
+@@ -460,12 +473,13 @@
+ // Its type and occupation as the server's. A driver made here (PedManager::SpawnDriver) is otherwise the game's dummy
+ // driver, which a carjack or a shot at its car replaces by a ped of its own while it sits on in the car
+ void SetPedKind(PedPtr p, const EntityState& e);
+-void ApplyPedGroups(const std::vector<std::pair<PedPtr, const EntityState*>>& peds); // once the snapshot's peds are here
++typedef FixedVector<std::pair<PedPtr, const EntityState*>, kMaxPeds> GroupPeds; // a snapshot's peds here
++void ApplyPedGroups(const GroupPeds& peds); // once the snapshot's peds are here
+ 
+ // Pickups (pickups.cpp): the server's in a snapshot, and a client's made to match
+ void CapturePickups(Snapshot& out);
+ void ApplyPickups(const Snapshot& snap);
+-std::unordered_map<uint32_t, ObjectPtr>& PickupMap(); // for the rollback (ReplicaState)
++PickupMapType& PickupMap(); // for the rollback (ReplicaState)
+ void ClearPickups(); // a new game: none mapped
+ extern int gPickupsMade, gPickupsRemoved; // for the log
+ 
+@@ -486,7 +500,10 @@
+ extern int gShotsKept, gShotsMade, gShotsRemoved, gShotsBeyond; // for the log
+ 
+ // This game's live cars and peds (a mapped one may have been removed by the game since; stats.cpp)
+-void LiveEntities(std::set<CarPtr>& cars, std::set<PedPtr>& peds);
++typedef FixedVector<CarPtr, kMaxCars> PoolCars; // the car pool's, in its list's order
++typedef FixedSet<CarPtr, kMaxCarsHere> LiveCars;
++typedef FixedSet<PedPtr, kMaxPeds> LivePeds;
++void LiveEntities(LiveCars& cars, LivePeds& peds); // every car (carriages too) and ped of this game, in place of theirs
+ 
+ // Other files' statics, by their 10.5.exe address (port/src/port_globals.hpp)
+ inline u32& NetworkPlayerIdx() // winmain.cpp: this machine's player
+@@ -496,12 +513,12 @@
  }
  inline Network_PlayerInputsView CurrentNetInputs() // winmain.cpp: the inputs of the tick, every player's
  {

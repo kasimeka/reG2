@@ -1,0 +1,94 @@
+--- a/common/net/transport/conditioner.cpp
++++ b/common/net/transport/conditioner.cpp
+@@ -2,9 +2,9 @@
+ // send back by a delay with jitter and spikes, and drops some unreliable ones, alone or in bursts. On both ends, a round
+ // trip gets twice the delay.
+ #include "transport.hpp"
++#include "../core/fixed.hpp"
+ #include "../core/protocol.hpp"
+ #include <chrono>
+-#include <deque>
+ #include <stdio.h>
+ #include <stdlib.h>
+ 
+@@ -21,6 +21,10 @@
+         {
+             mCutEveryMs = mCutMs = 0;
+         }
++        for (Held& h : mHeld)
++        {
++            h.data.reserve(kSmallSend);
++        }
+     }
+     ~Conditioner() override
+     {
+@@ -36,7 +40,7 @@
+     bool Wait(net::TransportEvent& event, int ms) override
+     {
+         Release();
+-        return mHeld.empty() ? mInner->Wait(event, ms) : mInner->Poll(event); // held sends go out on time
++        return mCount == 0 ? mInner->Wait(event, ms) : mInner->Poll(event); // held sends go out on time
+     }
+ 
+     bool Send(uint32_t peer, uint8_t channel, const void* data, size_t size, bool reliable) override
+@@ -58,17 +62,20 @@
+         {
+             delay += (int)(Next() % (2 * mShape.jitterMs + 1)) - mShape.jitterMs;
+         }
+-        Held h;
+-        h.due = Now() + (delay > 0 ? delay : 0);
+-        if (!mHeld.empty() && h.due < mHeld.back().due)
++        if (mCount == kMaxHeld)
+         {
+-            h.due = mHeld.back().due; // One queue in order, so jitter never reorders (ENet's sequencing would drop them)
++            Release(); // the due ones go before their Flush: a caller that sends many between two
+         }
++        NET_CHECK(mCount < kMaxHeld, "the link conditioner holds kMaxHeld sends already");
++        Held& h = mHeld[(mFirst + mCount) % kMaxHeld];
++        const long long due = Now() + (delay > 0 ? delay : 0);
++        // One queue in order, so jitter never reorders (ENet's sequencing would drop them)
++        h.due = mCount && due < Last().due ? Last().due : due;
+         h.peer = peer;
+         h.channel = channel;
+         h.reliable = reliable;
+-        h.data.assign((const uint8_t*)data, (const uint8_t*)data + size);
+-        mHeld.push_back(h);
++        h.data.assign((const uint8_t*)data, (const uint8_t*)data + size); // its buffer kept from the send before
++        mCount++;
+         return true;
+     }
+ 
+@@ -157,11 +164,12 @@
+     {
+         const long long now = Now();
+         bool any = false;
+-        while (!mHeld.empty() && mHeld.front().due <= now)
++        while (mCount && mHeld[mFirst].due <= now)
+         {
+-            const Held& h = mHeld.front();
++            const Held& h = mHeld[mFirst];
+             mInner->Send(h.peer, h.channel, h.data.data(), h.data.size(), h.reliable);
+-            mHeld.pop_front();
++            mFirst = (mFirst + 1) % kMaxHeld;
++            mCount--;
+             any = true;
+         }
+         if (any)
+@@ -176,7 +184,16 @@
+     bool mBad = false;
+     int mCutEveryMs = 0, mCutMs = 0;
+     uint32_t mSeed = 12345;
+-    std::deque<Held> mHeld;
++    // Sends held back, oldest first: a ring of kMaxHeld, each buffer reserved kSmallSend at the start and kept from
++    // the send before (a server's snapshots grow theirs once)
++    static const size_t kSmallSend = 256; // a client's: its commands, pings, chat and votes
++    static const size_t kMaxHeld = 16384; // 5 s of delay on a server's sends to 10 clients, a snapshot's parts and more each tick
++    Held mHeld[kMaxHeld];
++    size_t mFirst = 0, mCount = 0;
++    const Held& Last() const
++    {
++        return mHeld[(mFirst + mCount - 1) % kMaxHeld];
++    }
+ };
+ } // namespace
+ 
