@@ -125,7 +125,7 @@ int Leave()
     gPortIdleHook = nullptr;
     gPortDrawOverlay = nullptr;
     gPortDrawNetStandings = nullptr;
-    net::engine::SetStandings(std::vector<net::engine::PlayerRow>(), 0);
+    net::engine::SetStandings(net::engine::PlayerRows(), 0);
     gPortNetFrameLoop = false;
     gPortNetAfterTickHook = nullptr;
     net::engine::SetPaceUs(-1);
@@ -141,26 +141,48 @@ const std::string& LeftWhy()
     return gLeftWhy;
 }
 
+// Into the host's strings as they are: once they have grown to the longest lines, copying allocates nothing
+template <class Lines>
+void CopyLines(const Lines& from, std::vector<std::string>& to)
+{
+    to.resize(from.size());
+    for (size_t i = 0; i < from.size(); i++)
+    {
+        to[i].assign(from[i].c_str());
+    }
+}
+
 void ReadOverlay(Overlay& out)
 {
     static net::engine::OverlayText text;
     net::engine::ReadOverlay(text);
-    out.corner = text.corner;
-    out.panel = text.panel;
-    out.chat = text.chat;
-    out.centre = text.centre;
-    out.banner = text.banner;
-    out.announcement = text.announcement;
+    CopyLines(text.corner, out.corner);
+    CopyLines(text.panel, out.panel);
+    CopyLines(text.chat, out.chat);
+    out.centre.assign(text.centre.c_str());
+    out.banner.assign(text.banner.c_str());
+    out.announcement.assign(text.announcement.c_str());
     out.warning = text.warning;
 }
 
 void Standings(std::vector<PlayerRow>& out)
 {
-    out.clear();
-    for (const net::engine::PlayerRow& row : net::engine::Standings())
+    const net::engine::PlayerRows& rows = net::engine::Standings();
+    out.resize(rows.size());
+    for (size_t i = 0; i < rows.size(); i++)
     {
-        out.push_back({row.slot, row.name, row.score, row.money, row.frags, row.deaths, row.ping, row.you, row.dead,
-                       row.chatting});
+        const net::engine::PlayerRow& row = rows[i];
+        PlayerRow& o = out[i];
+        o.slot = row.slot;
+        o.name.assign(row.name.c_str());
+        o.score = row.score;
+        o.money = row.money;
+        o.frags = row.frags;
+        o.deaths = row.deaths;
+        o.ping = row.ping;
+        o.you = row.you;
+        o.dead = row.dead;
+        o.chatting = row.chatting;
     }
 }
 } // namespace reg2client

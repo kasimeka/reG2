@@ -24,7 +24,7 @@ class ClientRecorder
   public:
     ~ClientRecorder();
     bool Open(const char* path, const Welcome& welcome);
-    void Frame(uint32_t frame, uint32_t rttMs, uint32_t input, const std::vector<TransportEvent>& events);
+    void Frame(uint32_t frame, uint32_t rttMs, uint32_t input, const TransportEvent* events, size_t count);
 
   private:
     FILE* mFile = nullptr;

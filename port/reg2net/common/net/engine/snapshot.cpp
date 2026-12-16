@@ -250,7 +250,7 @@ net::engine::MenuChoice net::engine::TakeMenuChoice()
     return (MenuChoice)PortPauseMenu::TakeNetworkChoice();
 }
 
-void net::engine::OfferMenu(int ready, const std::string& vote)
+void net::engine::OfferMenu(int ready, const char* vote)
 {
     if (!PortPauseMenu::IsOpen())
     {
@@ -258,12 +258,12 @@ void net::engine::OfferMenu(int ready, const std::string& vote)
     }
     static wchar_t sVote[64];
     size_t c = 0;
-    for (; c < vote.size() && c < GTA2_COUNTOF(sVote) - 1; c++)
+    for (; vote[c] && c < GTA2_COUNTOF(sVote) - 1; c++)
     {
         sVote[c] = (wchar_t)(unsigned char)toupper((unsigned char)vote[c]);
     }
     sVote[c] = 0;
-    PortMenu::OfferNetwork(ready, vote.empty() ? NULL : sVote);
+    PortMenu::OfferNetwork(ready, !vote[0] ? NULL : sVote);
 }
 
 bool port_PadMode(); // compat/src/pad.cpp
@@ -428,7 +428,7 @@ void net::engine::Apply(const Snapshot& snap)
 
 // --- A client's view ---
 
-void net::engine::Poses(std::vector<Pose>& out)
+void net::engine::Poses(PoseList& out)
 {
     out.clear();
     for (int i = 0; i < PlayerCount(); i++)

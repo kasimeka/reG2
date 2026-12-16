@@ -320,7 +320,7 @@ int LeaveNetworkGame()
     gPortIdleHook = NULL;
     gPortDrawOverlay = NULL;
     gPortDrawNetStandings = NULL;
-    net::engine::SetStandings(std::vector<net::engine::PlayerRow>(), 0);
+    net::engine::SetStandings(net::engine::PlayerRows(), 0);
     gPortNetFrameLoop = false;
     gPortNetAfterTickHook = NULL;
     gWatching = false;

@@ -969,7 +969,7 @@ template <class F> void ForLiveReplicas(F f)
 }
 } // namespace
 
-void net::engine::ReplicaPositions(std::vector<ReplicaPos>& out)
+void net::engine::ReplicaPositions(ReplicaList& out)
 {
     out.clear();
     ForLiveReplicas([&](uint32_t id, CarPtr car, PedPtr ped) {
@@ -981,7 +981,7 @@ void net::engine::ReplicaPositions(std::vector<ReplicaPos>& out)
 }
 
 // A train isn't blended: its wagons follow its lead only in the lead's own update
-void net::engine::ReplicaPoses(std::vector<Pose>& out)
+void net::engine::ReplicaPoses(PoseList& out)
 {
     ForLiveReplicas([&](uint32_t id, CarPtr car, PedPtr ped) {
         if (SpritePtr s = car ? (car->IsTrainModel() ? NULL : car->mCarSprite) : !ped->mCar ? CharSprite(ped) : NULL)

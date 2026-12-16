@@ -249,6 +249,14 @@ void net::WriteText(BitWriter& w, MsgType type, const std::string& text)
     WriteString(w, text.size() > 120 ? text.substr(0, 120) : text);
 }
 
+void net::WriteText(BitWriter& w, MsgType type, const char* text)
+{
+    const size_t n = strnlen(text, 120);
+    w.Bits(type, 8);
+    w.VarU((uint32_t)n);
+    w.Bytes(text, n);
+}
+
 bool net::ReadText(BitReader& r, std::string& text)
 {
     return ReadString(r, text) && text.size() <= 120 && !r.Overflow();

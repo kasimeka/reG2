@@ -1,6 +1,8 @@
 // port/net (port/docs/netcode.md, "Code layout"): what the session sees of the game. Plain types only: the decomp's
 // types stay inside engine/, so the session and modes don't move when the decomp does.
 #pragma once
+#include "../core/fixed.hpp"
+#include "../core/player_limit.hpp"
 #include "../core/round_state.hpp"
 #include "../core/snapshot.hpp"
 #include <stdint.h>
@@ -60,16 +62,19 @@ enum MenuChoice
     kMenuNo,
 };
 MenuChoice TakeMenuChoice();
+// A player's name as the game shows it (Player::mPlayerName: 16 characters at most)
+typedef FixedText<17> NameText;
 // A player as the scoreboard and the HUD's standings list it
 struct PlayerRow
 {
     int slot;
-    std::string name;
+    NameText name;
     int score, money, frags, deaths, ping; // score: the game type's (frags, points, seconds "it"); ping: -1 unknown, -2 an arena bot
     bool you, dead, chatting, ready; // ready: in a warmup
 };
+typedef FixedVector<PlayerRow, kMaxPlayers> PlayerRows;
 // What it shows while open: READY (1) or NOT READY (2) or neither (0), an open vote's question ("": none)
-void OfferMenu(int ready, const std::string& vote);
+void OfferMenu(int ready, const char* vote);
 // The client's round keys on the gamepad: Back held for the scoreboard, and in the results the d-pad and A as the
 // arrows and Enter
 void SetRoundPad(bool results);
@@ -199,7 +204,7 @@ int SpawnLead(int player);
 std::string SpawnStats(); // for the log: the ambient traffic and peds, the moving objects, their limits, and the ped, char and car pools' use
 // A slot's name as the game shows it (over the player, in kill messages): Player::mPlayerName, up to 15
 void SetPlayerName(int slot, const char* name);
-std::string PlayerName(int slot); // as the game shows it
+NameText PlayerName(int slot); // as the game shows it
 // The local player's chat line, kept through a restore and its resimulation (which see no key events): what this
 // player types shows at once; the others' comes with the snapshots
 struct LocalChat
@@ -211,7 +216,8 @@ struct LocalChat
 LocalChat TakeLocalChat();
 void PutLocalChat(const LocalChat& chat);
 // A player entity's chat line, and whether it is still being typed (the game keeps the line once Enter ends it)
-bool PlayerChat(const EntityState& e, std::string* pLine);
+typedef FixedText<80> ChatText;
+bool PlayerChat(const EntityState& e, ChatText* pLine);
 
 // --- Rounds (rounds.cpp, netplay.cpp, slots.cpp, world_entity.cpp): the frag and time limits are the netcode's (the game gets none it would end on), a
 // round that reaches one starts the next on the same map. The server keeps the round; snapshots carry it ---
@@ -220,19 +226,26 @@ typedef RoundState Round; // the round's phase, votes and limits (session/round_
 Round& CurrentRound();
 void NewRound(); // every slot in the game respawned with no score, weapons or power-ups
 void FreshScores(int slot); // its frags, points, deaths, tag time and HUD (money, frags, multiplier) as at a game's start
+// A line of text over the frame (ASCII), longer ones cut
+typedef FixedText<128> OverlayLine;
+// The round's panel: the results' heading, a row per player and per map (up to 15, Welcome::maps), and a vote
+typedef FixedVector<OverlayLine, 40> PanelLines;
+const size_t kChatLines = 5; // the chat lines shown, the newest
 void ShowHudMessage(const char* text); // a line over the frame for a few seconds (overlay.cpp, with the status lines)
-// A chat line someone sent, over the frame above the lines being typed: the last 5, each for 10 s (overlay.cpp)
-void AddChatLine(const std::string& line);
+// A chat line someone sent, over the frame above the lines being typed: the last kChatLines, each for 10 s (overlay.cpp)
+void AddChatLine(const char* line);
 // Lines drawn over the frame until changed, centred near the top (the round's warmup, votes, results; overlay.cpp)
-void SetNetPanel(const std::vector<std::string>& lines);
+void SetNetPanel(const PanelLines& lines);
 // One line drawn large in the middle of the frame (the game's message font) until changed; empty: none
-void SetNetBanner(const std::string& text);
+void SetNetBanner(const char* text);
 // reg2client: what DrawOverlay would draw now, for a host that lays it out itself; the chat lines still showing, the
 // oldest first, and the announcement only while it shows
 struct OverlayText
 {
-    std::vector<std::string> corner, panel, chat;
-    std::string centre, banner, announcement;
+    FixedVector<OverlayLine, 4> corner; // the round's line, GTA2_NET_STATS's, the ping
+    PanelLines panel;
+    FixedVector<OverlayLine, kChatLines> chat;
+    OverlayLine centre, banner, announcement;
     int warning;
 };
 void ReadOverlay(OverlayText& out);
@@ -289,13 +302,19 @@ void ResimStepStart();
 
 // --- A client's view (replica.cpp, snapshot.cpp) ---
 
+// The game's car and ped pools (Pool_Car_306, Ped_200): the most cars and peds a game has, so a client's replicas
+const int kMaxCars = 306;
+const int kMaxPeds = 200;
+const int kMaxReplicas = kMaxCars + kMaxPeds;
+
 // Where this game has its mapped cars and peds now: NetId and x, y in blocks
 struct ReplicaPos
 {
     uint32_t id;
     float x, y;
 };
-void ReplicaPositions(std::vector<ReplicaPos>& out);
+typedef FixedVector<ReplicaPos, kMaxReplicas> ReplicaList;
+void ReplicaPositions(ReplicaList& out);
 // Where the players on foot, and the cars and peds the snapshots map, are now (raw Fix16, Ang16 0..1439), and a
 // move of one to a pose (grid-safe; players in a car or at a car door, dead ones and cars a carrier holds stay). For
 // blending a correction in (client.cpp)
@@ -305,7 +324,8 @@ struct Pose
     int32_t x, y, z;
     int32_t rot;
 };
-void Poses(std::vector<Pose>& out);
+typedef FixedVector<Pose, kMaxPlayers + kMaxReplicas> PoseList;
+void Poses(PoseList& out);
 void SetPose(const Pose& p);
 // A correction smoothed in the drawing only (PortInterp::SetOffset): a ped's on foot or a car's drawn offset from the
 // game's place after this step, raw Fix16 and Ang16, eased out over <ease> steps; false: none of that id. DrawnOffset:
@@ -360,30 +380,30 @@ void TrafficDriverStats(const Snapshot& snap, int* pSent, int* pSame);
 // --- Over the frame (overlay.cpp) ---
 
 void DrawOverlay(); // the game calls it while drawing (Game::Draw, gPortDrawOverlay)
-// A client's connection, over the frame: <corner> small at the bottom right (the ping), <centre> across the middle
-// (an outage); empty: nothing
-void SetNetStatus(const std::string& corner, const std::string& centre);
+// A client's connection, over the frame: <corner> small at the bottom right (the ping; lines ended by '\n'), <centre>
+// across the middle (an outage); empty: nothing
+void SetNetStatus(const char* corner, const char* centre);
 // A client's bad connection icon, over the corner's lines: 0 none, 1 lag, 2 no snapshots (LinkLevel)
 void SetNetWarning(int level);
 // The scoreboard, over the middle of the frame instead of the round's panel while shown (scoreboard.cpp): the map's title,
 // two lines under it, the players by score (their name in their HUD colour, the local one marked)
 struct Scoreboard
 {
-    std::string title;
-    std::string lines[2];
-    std::string hint; // under the rows ("": none)
+    OverlayLine title;
+    OverlayLine lines[2];
+    OverlayLine hint; // under the rows ("": none)
     const char* scoreHeading; // the game type's score
     bool clock; // the score is seconds, shown m:ss (a tag game's time "it")
     bool money; // a money column after the score; without it the score is the money (a points game)
     bool frags; // a frags column after the score (a points or tag game's)
-    std::vector<PlayerRow> rows;
+    PlayerRows rows;
 };
 void SetScoreboard(const Scoreboard* pBoard); // NULL: hidden
 bool ScoresHeld(); // SCORES, or the gamepad's Back, held (compat/src/pad.cpp)
 // The local player's rank and score at the HUD's top left, in place of the original's list of the others and its own
 // counter (gPortDrawNetStandings, scoreboard.cpp), from the scoreboard's rows by score; <gameType> as the welcome's
-void SetStandings(const std::vector<PlayerRow>& rows, int gameType);
-const std::vector<PlayerRow>& Standings(); // reg2client: the rows as set, for a host's own scoreboard
+void SetStandings(const PlayerRows& rows, int gameType);
+const PlayerRows& Standings(); // reg2client: the rows as set, for a host's own scoreboard
 bool DrawStandings(); // false: the local player isn't in the rows, and the original's list and counter show
 
 // The checks, logs and test cheats are engine/dev/dev.hpp's.

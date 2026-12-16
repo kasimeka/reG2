@@ -528,7 +528,7 @@ void net::engine::ComfortClientFrame(uint32_t frame, uint32_t tick, int slot, ui
     }
     gLives.EndFrame("C", tick);
     CarPtr myCar = me && me->mCar && me->mCar->mDriver == me ? me->mCar : NULL;
-    std::vector<Pose> poses;
+    PoseList poses;
     Poses(poses);
     for (Pose& p : poses)
     {

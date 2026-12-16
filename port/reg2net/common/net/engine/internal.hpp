@@ -444,7 +444,7 @@ const std::unordered_map<uint32_t, CarPtr>& ReplicaCars();
 void ClearReplicas(); // a new game: nothing mapped (rounds.cpp)
 void CorpseKept(PedPtr p); // gPortCorpseKept: a player's corpse kept at its respawn, for the server's to adopt here
 const std::unordered_map<uint32_t, PedPtr>& ReplicaPeds();
-void ReplicaPoses(std::vector<Pose>& out); // the cars and peds of Poses/SetPose
+void ReplicaPoses(PoseList& out); // the cars and peds of Poses/SetPose
 void SetReplicaPose(const Pose& p);
 // The replica mapping, saved and restored with the world (rollback.cpp): an opaque copy
 struct ReplicaState;

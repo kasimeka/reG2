@@ -47,7 +47,7 @@ set(REG2NET_COMMON_NET_DIRS ${NET} ${NET}/session ${NET}/dev ${NET}/tests CACHE 
 
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
-    foreach(t encoder rounds)
+    foreach(t encoder rounds fixed)
         add_executable(test_${t} ${NET}/tests/test_${t}.cpp)
         target_link_libraries(test_${t} PRIVATE reg2net_common)
         target_include_directories(test_${t} PRIVATE ${NET})

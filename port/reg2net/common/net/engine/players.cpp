@@ -821,22 +821,23 @@ int net::engine::PlayerHealth(const EntityState& e)
     return e.type == kEntityPlayer && !(e.f[kPlayerState] & kPlayerDead) ? e.f[kPlayerHealth] : 0;
 }
 
-bool net::engine::PlayerChat(const EntityState& e, std::string* pLine)
+bool net::engine::PlayerChat(const EntityState& e, ChatText* pLine)
 {
-    pLine->clear();
+    pLine->Clear();
     if (e.type != kEntityPlayer)
     {
         return false;
     }
+    char line[79] = {};
     for (int n = 0; n < 78; n++)
     {
-        const char c = (char)(((uint32_t)e.f[kPlayerChat + n / 4] >> (8 * (n % 4))) & 0xFF);
-        if (!c)
+        line[n] = (char)(((uint32_t)e.f[kPlayerChat + n / 4] >> (8 * (n % 4))) & 0xFF);
+        if (!line[n])
         {
             break;
         }
-        *pLine += c;
     }
+    pLine->Set(line);
     return e.f[kPlayerChatting] != 0;
 }
 
@@ -1004,10 +1005,15 @@ bool net::engine::PlayerInCar(int player)
     return ped && ped->mCar;
 }
 
-std::string net::engine::PlayerName(int slot)
+net::engine::NameText net::engine::PlayerName(int slot)
 {
     PlayerPtr p = GetPlayer(slot);
-    return p ? NarrowName(p) : std::string();
+    char name[17] = {};
+    for (int k = 0; p && k < 16 && p->mPlayerName[k]; k++)
+    {
+        name[k] = (char)p->mPlayerName[k];
+    }
+    return NameText(name);
 }
 
 bool net::engine::PlayerDyingThere(PedPtr ped)

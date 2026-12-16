@@ -18,7 +18,6 @@
 
 namespace
 {
-const int kSaves = 32; // ticks a snapshot may be behind and still be reconciled (about 1 s)
 const int kMaxFastForward = 8; // ticks our commands may come late and be caught up at once (FastForward); more: a jump
 const uint32_t kMaxMapChangePause = 300; // ticks a map change's end may be off; further: a bad end tick
 const uint32_t kLatePatience = 4; // server ticks our commands stay late before they are caught up
@@ -48,6 +47,26 @@ void net::CorrectionStats::Print(uint32_t frame, const char* what) const
 {
     printf("net: frame %u, %s' corrections: %u, %.2f blocks on average, up to %.2f, %u over 2 blocks (jumped)\n", frame, what, count,
            count ? sum / count : 0.0f, max, jumps);
+}
+
+net::Client::Client()
+{
+    for (std::unique_ptr<engine::SavedWorld>& save : mSaves)
+    {
+        save = std::make_unique<engine::SavedWorld>();
+    }
+    for (Snapshot& s : mReceived)
+    {
+        s.entities.reserve(kMaxSnapshotEntities);
+    }
+    mIncoming.entities.reserve(kMaxSnapshotEntities);
+    mIncomingCheck.bad.reserve(kMaxSnapshotEntities);
+    mIncomingCheck.how.reserve(kMaxSnapshotEntities);
+    for (TransportEvent& e : mEvents)
+    {
+        e.data.reserve(kMaxPayload);
+    }
+    mWriter.Reserve(kMaxPayload);
 }
 
 void net::Client::Welcomed(const Welcome& welcome, engine::NetworkGame* pGame)
@@ -141,7 +160,8 @@ void net::Client::SendHello()
     hello.bot = !mConfig.bot.empty() && !Env().botVoteMap2;
     hello.session = mSession; // a rejoin's: the server gives us our slot back by them, with its score
     hello.token = mToken;
-    BitWriter w;
+    BitWriter& w = mWriter;
+    w.Clear();
     WriteHello(w, hello);
     mTransport->Send(0, kChannelReliable, w.Data().data(), w.ByteCount(), true);
     mTransport->Flush();
@@ -341,7 +361,9 @@ void net::Client::ReportBadEntities(const SnapshotHeader& h, const Snapshot& bas
         printf("net: CHECK frame %u: snapshot %u (baseline %u%s): entity %u (%s) is wrong, %s:%s\n", mFrame, h.tick, h.baseTick,
                h.baseTick == h.tick ? ", none" : "", e.id, schema.types[e.type].name, kHow[check.how[k]], DescribeFields(schema, e, was).c_str());
         // The server prints its own (session/server.cpp, OnCommand): the two side by side say which field
-        SendCommand("/snapbad " + std::to_string(h.tick) + " " + std::to_string(h.baseTick) + " " + std::to_string(e.id));
+        FixedText<64> command;
+        command.Format("/snapbad %u %u %u", h.tick, h.baseTick, e.id);
+        SendCommand(command.c_str());
     }
 }
 
@@ -397,15 +419,14 @@ void net::Client::OnSnapshot(BitReader& r)
             return; // a baseline we no longer have: the server sends a full one once our ack is old
         }
     }
-    Snapshot snap;
-    DeltaCheck check;
-    if (!ReadDelta(r, engine::NetSchema(), *base, snap, &check))
+    Snapshot& snap = mIncoming;
+    if (!ReadDelta(r, engine::NetSchema(), *base, snap, &mIncomingCheck, kMaxSnapshotEntities))
     {
         return;
     }
-    if (!check.bad.empty())
+    if (!mIncomingCheck.bad.empty())
     {
-        ReportBadEntities(h, *base, snap, check);
+        ReportBadEntities(h, *base, snap, mIncomingCheck);
     }
     if (Env().fuzz)
     {
@@ -413,7 +434,8 @@ void net::Client::OnSnapshot(BitReader& r)
     }
     engine::SanitizeSnapshot(snap);
     snap.tick = h.tick;
-    mReceived[h.tick % kRing] = snap;
+    // Kept by trading storage with the slot's old one, which reads the next (both reserved kMaxSnapshotEntities)
+    std::swap(mReceived[h.tick % kRing], snap);
     mForwarded[h.tick % kRing] = h.forwarded;
     mLatestTick = h.tick;
     mWarning.OnSnapshot(NowMs(), h.tick);
@@ -620,7 +642,7 @@ void net::Client::Reconcile(const Snapshot& snap)
         engine::ApplyScores(snap);
         return;
     }
-    std::vector<engine::Pose> before; // what this frame would have shown, to blend the correction in
+    engine::PoseList& before = mPosesBefore; // what this frame would have shown, to blend the correction in
     engine::Poses(before);
     engine::NoteShownDead();
     const engine::LocalChat chat = engine::TakeLocalChat();
@@ -675,7 +697,7 @@ void net::Client::Resimulate(uint32_t s)
         return (double)std::chrono::duration_cast<std::chrono::microseconds>(b - a).count();
     };
     Clock::time_point mark = Clock::now();
-    std::vector<uint32_t> buttons(mRemote);
+    PerPlayer<uint32_t> buttons = mRemote;
     for (uint32_t t = s + 1; t <= mTick; t++)
     {
         for (size_t i = 0; i < buttons.size(); i++)
@@ -710,7 +732,7 @@ void net::Client::Resimulate(uint32_t s)
 // A correction drawn in steps: another's drawn where it was shown, then eased out (GTA2_NET_SMOOTH_MS), up to a block
 // off; the local player's a part of the way each tick (GTA2_NET_BLEND_SELF; its car in the live tick, the saves keep
 // the corrected state), up to 2 blocks off (a respawn, a car entered jumps).
-void net::Client::Blend(const std::vector<engine::Pose>& shown)
+void net::Client::Blend(const engine::PoseList& shown)
 {
     const SessionEnv& env = Env();
     const float ease = env.smoothMs > 0 ? env.smoothMs / (float)mTickMs : 0.0f;
@@ -718,13 +740,18 @@ void net::Client::Blend(const std::vector<engine::Pose>& shown)
     {
         return;
     }
-    std::vector<engine::Pose> now;
+    engine::PoseList& now = mPosesNow;
     engine::Poses(now);
-    std::unordered_map<uint32_t, const engine::Pose*> before;
+    PosesById& byId = mPosesById;
+    byId.clear();
     for (const engine::Pose& p : shown)
     {
-        before[p.id] = &p;
+        byId[p.id] = &p;
     }
+    const auto before = [&](uint32_t id) -> const engine::Pose* {
+        auto it = byId.find(id);
+        return it != byId.end() ? it->second : nullptr;
+    };
     const int32_t kFar = 2 << 14;
     // Another's error drawn further than a block off would read as a glide, not its walk or drive: it jumps
     const int32_t kSmoothFar = 1 << 14;
@@ -739,12 +766,12 @@ void net::Client::Blend(const std::vector<engine::Pose>& shown)
     const auto turn = [](int32_t r) { return (r % 1440 + 1440 + 720) % 1440 - 720; }; // the short way round
     for (const engine::Pose& n : now)
     {
-        auto it = before.find(n.id);
-        if (it == before.end())
+        const engine::Pose* was = before(n.id);
+        if (!was)
         {
             continue;
         }
-        const engine::Pose& b = *it->second;
+        const engine::Pose& b = *was;
         const int32_t dx = n.x - b.x, dy = n.y - b.y, dz = n.z - b.z;
         const int32_t dr = turn(n.rot - b.rot);
         const bool jumped = abs(dx) > kFar || abs(dy) > kFar;
@@ -788,37 +815,39 @@ void net::Client::Blend(const std::vector<engine::Pose>& shown)
 }
 
 // What arrives this frame: from the network, or the recording (false: the recording is over)
-bool net::Client::TakeEvents(std::vector<TransportEvent>& events, uint32_t* pRecordedInput)
+bool net::Client::TakeEvents(const TransportEvent** pEvents, size_t* pCount, uint32_t* pRecordedInput)
 {
     if (mReplay)
     {
         uint32_t recordedFrame = 0;
-        return mReplay->Frame(&recordedFrame, &mRtt, pRecordedInput, events);
+        const bool more = mReplay->Frame(&recordedFrame, &mRtt, pRecordedInput, mReplayEvents);
+        *pEvents = mReplayEvents.data();
+        *pCount = mReplayEvents.size();
+        return more;
     }
-    events.swap(mPending);
-    TransportEvent e;
-    while (mTransport && mTransport->Poll(e))
-    {
-        if (!TakePong(e))
-        {
-            events.push_back(e);
-        }
-    }
+    PollEvents();
     mRtt = mTransport ? mTransport->RoundTripMs(0) : 0;
+    *pEvents = mEvents;
+    *pCount = (size_t)mEventCount;
     return true;
+}
+
+// Into the next free slot until the transport has none or the slots are full; a pong is taken at once
+void net::Client::PollEvents()
+{
+    while (mTransport && mEventCount < kMaxEvents && mTransport->Poll(mEvents[mEventCount]))
+    {
+        mEventCount += !TakePong(mEvents[mEventCount]);
+    }
 }
 
 // Between frames: polled every millisecond or so, so a pong is timed when it comes, not at the next frame
 void net::Client::Idle()
 {
     const alloc::Scope scope("Idle", Steady());
-    TransportEvent e;
-    while (!mReplay && mTransport && mTransport->Poll(e))
+    if (!mReplay)
     {
-        if (!TakePong(e))
-        {
-            mPending.push_back(e);
-        }
+        PollEvents();
     }
 }
 
@@ -848,7 +877,8 @@ void net::Client::SendPing()
         return;
     }
     mPingSentMs = now;
-    BitWriter w;
+    BitWriter& w = mWriter;
+    w.Clear();
     w.Bits(kMsgPing, 8);
     w.Bits((uint32_t)now, 32);
     w.Bits(std::min<uint32_t>(mPingMs, kPingMax), 16);
@@ -1001,9 +1031,9 @@ void net::Client::RecordTick()
     rec.shownTick = 0; // until RecordShown
 }
 
-void net::Client::HandleEvents(const std::vector<TransportEvent>& events)
+void net::Client::HandleEvents(const TransportEvent* events, size_t count)
 {
-    for (const TransportEvent& e : events)
+    for (const TransportEvent& e : std::span(events, count))
     {
         if (e.type == TransportEvent::kReceive && e.channel == kChannelUnreliable)
         {
@@ -1175,7 +1205,8 @@ bool net::Client::Saved(uint32_t tick) const
 void net::Client::FastForward(int ticks)
 {
     const uint32_t local = mHist[mTick % kRing].tick == mTick ? mHist[mTick % kRing].buttons : 0;
-    std::vector<uint32_t> buttons(mRemote.size());
+    PerPlayer<uint32_t> buttons;
+    buttons.resize(mRemote.size());
     for (int i = 0; i < ticks; i++)
     {
         for (size_t p = 0; p < buttons.size(); p++)
@@ -1236,10 +1267,10 @@ void net::Client::Resync(const Snapshot& snap)
 void net::Client::AnnounceRound()
 {
     const engine::Round& now = engine::CurrentRound();
-    std::string line;
+    FixedText<32> line;
     if (now.number == mRound.number && now.secondsLeft < mRound.secondsLeft && (now.secondsLeft == 60 || now.secondsLeft == 10))
     {
-        line = std::to_string(now.secondsLeft) + " seconds left";
+        line.Format("%d seconds left", now.secondsLeft);
     }
     if (!line.empty())
     {
@@ -1305,7 +1336,15 @@ void net::Client::PrintStats(const Snapshot& snap)
     engine::ReplicaStats(snap, &cars, &peds, &drift);
     const Stats& st = mStats;
     // Until the server answers our commands for the ticks since the sync, its slack is about older ones (none at a join)
-    const std::string slack = SlackKnown() ? std::to_string(mSlack) + " ticks early" : "not answered yet";
+    FixedText<32> slack;
+    if (SlackKnown())
+    {
+        slack.Format("%d ticks early", mSlack);
+    }
+    else
+    {
+        slack.Set("not answered yet");
+    }
     printf("net: frame %u, tick %u (server %u, our commands %s), %zu entities (%d cars, %d peds), %u snapshots reconciled "
            "(%u changed, %u unchanged), %.1f ticks resimulated each, prediction error up to %.2f blocks, cars and peds shown %.2f blocks off (up to %.2f)\n",
            mFrame, mTick, mLatestTick, slack.c_str(), snap.entities.size(), cars, peds, st.reconciles, st.changed, st.reconciles - st.changed,
@@ -1325,19 +1364,32 @@ void net::Client::PrintStats(const Snapshot& snap)
         printf("net: frame %u, %u jumps, %u catch-ups at once, %u snapshots taken without their save, %u on a save from before a correction\n",
                mFrame, st.jumps, st.fastForwards, st.plainApplies, st.staleRestores);
     }
-    std::string local;
-    for (size_t i = 0; i < mLocalDeaths.size(); i++)
+    printf("net: frame %u, frags/deaths(health)", mFrame);
+    for (const EntityState& e : snap.entities) // as Scoreboard(snap) has them, without its string
     {
-        local += " " + std::to_string(mLocalDeaths[i]);
+        int p = 0;
+        uint32_t b = 0;
+        if (engine::PlayerOf(e, &p, &b))
+        {
+            printf(" %d:%d/%d(%d)@%.0f,%.0f", p, engine::PlayerFrags(e), engine::PlayerDeaths(e), engine::PlayerHealth(e), engine::Blocks(e.f[0]),
+                   engine::Blocks(e.f[1]));
+        }
     }
-    printf("net: frame %u, frags/deaths(health)%s; deaths shown here:%s\n", mFrame, Scoreboard(snap).c_str(), local.c_str());
+    printf("; deaths shown here:");
+    for (int deaths : mLocalDeaths)
+    {
+        printf(" %d", deaths);
+    }
+    printf("\n");
     if (!mReplay) // a replay has no network
     {
         printf("net: frame %u, ping %u ms (ENet's %u)\n", mFrame, mPingMs, mRtt);
     }
     int poolCars = 0, poolPeds = 0, poolChars = 0, sent = 0, driven = 0, same = 0, traffic = 0, trafficHere = 0;
     engine::PrintReplicaLog();
-    engine::PrintSoundDiag(("frame " + std::to_string(mFrame)).c_str());
+    FixedText<32> when;
+    when.Format("frame %u", mFrame);
+    engine::PrintSoundDiag(when.c_str());
     engine::PoolUse(&poolCars, &poolPeds, &poolChars);
     engine::DriverStats(snap, &sent, &driven, &same);
     engine::TrafficDriverStats(snap, &traffic, &trafficHere);
@@ -1351,6 +1403,7 @@ void net::Client::PrintStats(const Snapshot& snap)
            mFrame, poolCars, poolPeds, poolChars, sprites, shapes, unheld, st.carFrames ? 100.0 * st.carMismatch / st.carFrames : 0.0);
     if (mBot)
     {
+        [[maybe_unused]] const alloc::Exempt brain;
         printf("net: frame %u, bot %s\n", mFrame, mBot->Describe().c_str());
     }
     st.players.Print(mFrame, "players");
@@ -1412,7 +1465,8 @@ void net::Client::SendCommands()
     }
     if (mTransport)
     {
-        BitWriter w;
+        BitWriter& w = mWriter;
+        w.Clear();
         // The ack is the newest snapshot this game took, not the newest that came: loading the next map, the client
         // ignores the new game's snapshots, and an ack of them would count it in and start the countdown unseen
         WriteCommands(w, mTakenTick, cmds, n);
@@ -1482,25 +1536,26 @@ void net::Client::Rejoined(const Welcome& welcome)
 }
 
 // While a round is played: its clock and goal ("9:42   FIRST TO 10"), a line of its own; empty otherwise
-std::string net::Client::RoundCorner() const
+void net::Client::RoundCorner(engine::OverlayLine& out) const
 {
+    out.Clear();
     const engine::Round& r = engine::CurrentRound();
     if (r.phase != kPhasePlaying || !Online())
     {
-        return "";
+        return;
     }
-    std::string line;
     if (r.secondsLeft > 0)
     {
-        char clock[16];
-        snprintf(clock, sizeof(clock), "%d:%02d", r.secondsLeft / 60, r.secondsLeft % 60);
-        line = clock;
+        out.Format("%d:%02d", r.secondsLeft / 60, r.secondsLeft % 60);
     }
     if (mFragLimit > 0 && mGameType != 3)
     {
-        line += (line.empty() ? "" : "   ") + std::string("FIRST TO ") + (mGameType == 2 ? "$" : "") + std::to_string(mFragLimit);
+        out.Format("%sFIRST TO %s%d", out.empty() ? "" : "   ", mGameType == 2 ? "$" : "", mFragLimit);
     }
-    return line.empty() ? line : line + "\n";
+    if (!out.empty())
+    {
+        out.Append("\n");
+    }
 }
 
 void net::Client::ShowStatus()
@@ -1515,28 +1570,40 @@ void net::Client::ShowStatus()
             // The server sends a snapshot every tick: the ones missing since the last second are lost (or came too late)
             const uint32_t sent = mLink.fromTick && mLatestTick > mLink.fromTick ? mLatestTick - mLink.fromTick : 0;
             const uint32_t lost = sent > mLink.snapshots ? sent - mLink.snapshots : 0;
-            char text[64];
-            snprintf(text, sizeof(text), "loss %u%%  snap %u/s  ahead %d  resim %.1f", sent ? (lost * 100 + sent / 2) / sent : 0,
-                     mLink.snapshots, (int)(mTick - mLatestTick), mLink.reconciles ? (float)mLink.resimTicks / mLink.reconciles : 0.0f);
-            mLinkShown = std::string(text) + "\n";
+            mLinkShown.Clear();
+            mLinkShown.Format("loss %u%%  snap %u/s  ahead %d  resim %.1f\n", sent ? (lost * 100 + sent / 2) / sent : 0, mLink.snapshots,
+                              (int)(mTick - mLatestTick), mLink.reconciles ? (float)mLink.resimTicks / mLink.reconciles : 0.0f);
             mLink = LinkStats();
             mLink.fromTick = mLatestTick;
         }
     }
-    std::string centre;
-    if (HasLeft())
+    const char* centre = std::visit(
+        [&](const auto& state) -> const char* {
+            using S = std::decay_t<decltype(state)>;
+            if constexpr (std::is_same_v<S, link::Left>)
+            {
+                return "";
+            }
+            else if constexpr (std::is_same_v<S, link::Online>)
+            {
+                return IsSynced() && now - mLastSnapshotMs > kStallMs ? "Connection interrupted" : "";
+            }
+            else
+            {
+                return "Lost the server, reconnecting";
+            }
+        },
+        mConnection);
+    FixedText<256> corner;
+    engine::OverlayLine round;
+    RoundCorner(round);
+    corner.Set(round.c_str());
+    if (Online() && mPingShown)
     {
-        centre = "";
+        corner.Append(mLinkShown.c_str());
+        corner.Format("ping %u", mPingShown);
     }
-    else if (!Online())
-    {
-        centre = "Lost the server, reconnecting";
-    }
-    else if (IsSynced() && now - mLastSnapshotMs > kStallMs)
-    {
-        centre = "Connection interrupted";
-    }
-    engine::SetNetStatus(RoundCorner() + (Online() && mPingShown ? mLinkShown + "ping " + std::to_string(mPingShown) : ""), centre);
+    engine::SetNetStatus(corner.c_str(), centre);
     const LinkLevel level = HasLeft() ? kLinkGood : mWarning.Update(now, Online(), IsSynced(), mPingMs);
     if (level != mWarningShown)
     {
@@ -1629,10 +1696,11 @@ void net::Client::Step()
         StartOver();
     }
     mProbe.Frame(mFrame, mRemote);
-    std::vector<TransportEvent> events;
     uint32_t recordedInput = 0;
     static int sOn = Env().replayOn;
-    if (!TakeEvents(events, &recordedInput) && sOn-- <= 0)
+    const TransportEvent* events = nullptr;
+    size_t count = 0;
+    if (!TakeEvents(&events, &count, &recordedInput) && sOn-- <= 0)
     {
         printf("net: the replay ends at frame %u\n", mFrame);
         fflush(stdout);
@@ -1641,18 +1709,13 @@ void net::Client::Step()
     const uint32_t local = ChooseInput(recordedInput);
     if (mRecorder)
     {
-        mRecorder->Frame(mFrame, mRtt, local, events);
+        mRecorder->Frame(mFrame, mRtt, local, events, count);
     }
     engine::ClientModeFrame();
-    if (mSaves.empty())
+    if (mRemote.empty()) // the first frame: the join's game has its players
     {
-        for (int i = 0; i < kSaves; i++)
-        {
-            mSaves.emplace_back(new engine::SavedWorld());
-        }
-        mStale.assign(kSaves, false);
-        mRemote.assign(engine::PlayerCount(), 0);
-        mRemoteSeen.assign(engine::PlayerCount(), 0);
+        mRemote.assign((size_t)engine::PlayerCount(), 0);
+        mRemoteSeen.assign((size_t)engine::PlayerCount(), 0);
     }
     CountTestStats();
     mProbe.AfterTick();
@@ -1660,14 +1723,15 @@ void net::Client::Step()
     {
         RecordTick();
     }
-    HandleEvents(events);
+    HandleEvents(events, count);
+    mEventCount = 0;
     if (!mReplay)
     {
         ShowStatus();
         ShowRound();
         WatchChat();
         KeepChatLines();
-        mProbe.Say(mFrame, Online(), [this](const std::string& command) { SendCommand(command); });
+        mProbe.Say(mFrame, Online(), [this](const std::string& command) { SendCommand(command.c_str()); });
         BotRound();
     }
     if (!Online())
@@ -1710,16 +1774,17 @@ void net::Client::Step()
 
 // --- The round flow, a client's part (port/docs/netcode.md, "Playing") ---
 
-void net::Client::SendCommand(const std::string& text)
+void net::Client::SendCommand(const char* text)
 {
     if (mReplay || !mTransport || !Online())
     {
         return;
     }
-    BitWriter w;
+    BitWriter& w = mWriter;
+    w.Clear();
     WriteText(w, kMsgCommand, text);
     mTransport->Send(0, kChannelReliable, w.Data().data(), w.ByteCount(), true);
-    printf("net: frame %u, command %s\n", mFrame, text.c_str());
+    printf("net: frame %u, command %s\n", mFrame, text);
 }
 
 // F1 in the warmup (ready), else while a vote is open (yes); Y or N, as the keyboard's layout types them, while a vote
@@ -1754,7 +1819,12 @@ void net::Client::RoundKeys(uint32_t& local, uint32_t key)
         }
         else
         {
-            SendCommand(ready ? "/ready" : map ? "/map " + std::to_string(map) : yes ? "/yes" : "/no");
+            FixedText<16> command(ready ? "/ready" : map ? "/map " : yes ? "/yes" : "/no");
+            if (!ready && map)
+            {
+                command.Format("%u", map);
+            }
+            SendCommand(command.c_str());
         }
     }
     mRoundKeyFrame = mFrame;
@@ -1782,7 +1852,7 @@ void net::Client::CompleteChat(uint32_t& local, uint32_t key)
     {
         if (engine::SlotInGame(i))
         {
-            names.push_back(engine::PlayerName(i));
+            names.push_back(engine::PlayerName(i).c_str());
         }
     }
     const std::string done = CompleteCommand(line, mMaps, names, options);
@@ -1808,12 +1878,12 @@ void net::Client::WatchChat()
     const engine::LocalChat chat = engine::TakeLocalChat();
     if (mWasChatting && !chat.chatting)
     {
-        std::string line;
+        char line[80] = {};
         for (int i = 0; i < chat.length && i < 79; i++)
         {
-            line += (char)(chat.text[i] & 0x7F);
+            line[i] = (char)(chat.text[i] & 0x7F);
         }
-        if (!line.empty() && line[0] == '/')
+        if (line[0] == '/')
         {
             SendCommand(line);
         }
@@ -1834,7 +1904,7 @@ void net::Client::KeepChatLines()
     {
         int p = 0;
         uint32_t b = 0;
-        std::string line;
+        engine::ChatText line;
         if (!engine::PlayerOf(e, &p, &b) || p < 0 || p >= 32)
         {
             continue;
@@ -1845,7 +1915,10 @@ void net::Client::KeepChatLines()
         }
         else if ((mChatting >> p & 1) && !line.empty() && line[0] != '/')
         {
-            engine::AddChatLine(engine::PlayerName(p) + ": " + line);
+            engine::OverlayLine said(engine::PlayerName(p).c_str());
+            said.Append(": ");
+            said.Append(line.c_str());
+            engine::AddChatLine(said.c_str());
         }
     }
     mChatting = chatting;
@@ -1855,7 +1928,7 @@ void net::Client::ShowRound()
 {
     const engine::Round& r = engine::CurrentRound();
     const Snapshot& snap = mReceived[mLatestTick % kRing];
-    std::vector<ScoreRow> rows;
+    PerPlayer<ScoreRow> rows;
     for (const EntityState& e : snap.entities)
     {
         int p = 0;
@@ -1866,15 +1939,15 @@ void net::Client::ShowRound()
         }
     }
     // The results show the scores the round ended with: the game goes on meanwhile, and so do the frags. They stay up
-    // through the map change's pause, till the next game starts
-    const bool results = r.phase == kPhaseResults || (!mResultsRows.empty() && engine::MapChangePending());
-    if (r.phase == kPhaseResults && mResultsRows.empty())
+    // through the map change's pause, till the next game starts. A round that ended with nobody in it has none to show
+    const bool results = r.phase == kPhaseResults || (mResults && !mResults->empty() && engine::MapChangePending());
+    if (r.phase == kPhaseResults && (!mResults || mResults->empty()))
     {
-        mResultsRows = rows;
+        mResults = rows;
     }
     else if (!results)
     {
-        mResultsRows.clear();
+        mResults.reset();
     }
     auto bits = [](unsigned v) {
         int n = 0;
@@ -1890,15 +1963,23 @@ void net::Client::ShowRound()
     }
     engine::SetRoundPad(r.phase == kPhaseResults && !mMaps.empty());
     const bool pad = engine::PadMode();
-    std::string banner;
+    engine::OverlayLine banner;
     const bool hidden = !Online() || engine::MenuOpen(); // the pause menu alone over the frame
     if (r.phase == kPhaseCountdown && !hidden && !results)
     {
         // Large, in the middle; 0: the server waits for everyone to load the map
-        banner = r.phaseLeft ? "Round " + std::to_string(r.number) + " in " + std::to_string(r.phaseLeft) : std::string("Waiting for players");
+        if (r.phaseLeft)
+        {
+            banner.Format("Round %d in %d", r.number, r.phaseLeft);
+        }
+        else
+        {
+            banner.Set("Waiting for players");
+        }
     }
-    engine::SetNetBanner(banner);
-    std::vector<std::string> lines;
+    engine::SetNetBanner(banner.c_str());
+    engine::PanelLines& lines = mPanel;
+    lines.clear();
     if (hidden)
     {
         // nothing: the connection's own lines show
@@ -1915,12 +1996,16 @@ void net::Client::ShowRound()
         lines.push_back("Warmup");
         if (in < r.minPlayers)
         {
-            lines.push_back("Waiting for players: " + std::to_string(in) + " of " + std::to_string(r.minPlayers));
+            lines.emplace_back().Format("Waiting for players: %d of %d", in, r.minPlayers);
         }
         else
         {
-            lines.push_back(std::to_string(ready) + " of " + std::to_string(in) + " ready" +
-                            (r.phaseLeft ? ", the round starts in " + std::to_string(r.phaseLeft) + " s anyway" : ""));
+            engine::OverlayLine& line = lines.emplace_back();
+            line.Format("%d of %d ready", ready, in);
+            if (r.phaseLeft)
+            {
+                line.Format(", the round starts in %d s anyway", r.phaseLeft);
+            }
         }
         if (mSlot < kRoundSlots && (r.ready >> mSlot & 1))
         {
@@ -1930,8 +2015,17 @@ void net::Client::ShowRound()
     }
     else if (results)
     {
-        lines.push_back("Round " + std::to_string(r.number - 1) + ": " + (r.winner ? engine::PlayerName(r.winner - 1) + " wins" : std::string("a draw")));
-        std::vector<ScoreRow> board = mResultsRows;
+        engine::OverlayLine& heading = lines.emplace_back();
+        heading.Format("Round %d: ", r.number - 1);
+        if (r.winner)
+        {
+            heading.Format("%s wins", engine::PlayerName(r.winner - 1).c_str());
+        }
+        else
+        {
+            heading.Append("a draw");
+        }
+        PerPlayer<ScoreRow> board = *mResults;
         const bool tag = mGameType == 3; // the longest "it" wins
         const bool points = mGameType == 2; // the most money wins
         std::sort(board.begin(), board.end(), [tag, points](const ScoreRow& a, const ScoreRow& b) {
@@ -1942,13 +2036,27 @@ void net::Client::ShowRound()
         lines.push_back(tag ? "Player\tTime IT\tFrags\tDeaths" : points ? "Player\tPoints\tFrags\tDeaths" : "Player\tFrags\tDeaths");
         for (const ScoreRow& row : board)
         {
-            char clock[16];
-            snprintf(clock, sizeof(clock), "%d:%02d", row.tag / 60, row.tag % 60);
-            const std::string first = tag ? std::string(clock) + "\t" : points ? "$" + std::to_string(row.points) + "\t" : "";
-            lines.push_back(engine::PlayerName(row.slot) + "\t" + first + std::to_string(row.frags) + "\t" + std::to_string(row.deaths));
+            engine::OverlayLine& line = lines.emplace_back();
+            line.Format("%s\t", engine::PlayerName(row.slot).c_str());
+            if (tag)
+            {
+                line.Format("%d:%02d\t", row.tag / 60, row.tag % 60);
+            }
+            else if (points)
+            {
+                line.Format("$%d\t", row.points);
+            }
+            line.Format("%d\t%d", row.frags, row.deaths);
         }
         lines.push_back("");
-        lines.push_back(r.phase == kPhaseResults ? "The next round in " + std::to_string(r.phaseLeft) + " s" : "The next round: " + mMapTitle);
+        if (r.phase == kPhaseResults)
+        {
+            lines.emplace_back().Format("The next round in %d s", r.phaseLeft);
+        }
+        else
+        {
+            lines.emplace_back().Format("The next round: %s", mMapTitle.c_str());
+        }
         lines.push_back("");
         lines.push_back(pad ? "\tNext map (d-pad and A)\tVotes\t" : "\tNext map (its number, or arrows and Enter)\tVotes\t");
         for (size_t m = 0; m < mMaps.size(); m++)
@@ -1959,18 +2067,42 @@ void net::Client::ShowRound()
                 votes += r.mapChoice[i] == m + 1;
             }
             const bool mine = mSlot < kRoundSlots && r.mapChoice[mSlot] == m + 1;
-            const std::string title = mMapTitles[m] + (mMapPlayers[m] ? " " + std::to_string(mMapPlayers[m]) + "p" : "");
-            const std::string name = m == mMapCursor ? "(" + title + ")" : title; // the font has no '>'
-            lines.push_back(std::to_string(m + 1) + "\t" + name + "\t" + (votes ? std::to_string(votes) : std::string("-")) + "\t" + (mine ? "you" : ""));
+            const bool under = m == mMapCursor; // in brackets: the font has no '>'
+            engine::OverlayLine& line = lines.emplace_back();
+            line.Format("%zu\t%s%s", m + 1, under ? "(" : "", mMapTitles[m].c_str());
+            if (mMapPlayers[m])
+            {
+                line.Format(" %dp", mMapPlayers[m]);
+            }
+            line.Append(under ? ")\t" : "\t");
+            if (votes)
+            {
+                line.Format("%d", votes);
+            }
+            else
+            {
+                line.Append("-");
+            }
+            line.Append(mine ? "\tyou" : "\t");
         }
     }
-    const std::string what = r.voteKind == kVoteNone    ? std::string()
-                             : r.voteKind == kVoteStart ? "start the round"
-                             : r.voteKind == kVoteMap   ? "change to " + (r.voteArg < mMapTitles.size() ? mMapTitles[r.voteArg] : std::string("a map"))
-                                                        : "kick " + engine::PlayerName(r.voteArg);
+    engine::OverlayLine what;
+    if (r.voteKind == kVoteStart)
+    {
+        what.Set("start the round");
+    }
+    else if (r.voteKind == kVoteMap)
+    {
+        what.Format("change to %s", r.voteArg < mMapTitles.size() ? mMapTitles[r.voteArg].c_str() : "a map");
+    }
+    else if (r.voteKind != kVoteNone)
+    {
+        what.Format("kick %s", engine::PlayerName(r.voteArg).c_str());
+    }
     const bool mine = mSlot < kRoundSlots && ((r.voteYes | r.voteNo) >> mSlot & 1);
-    // The scoreboard, by score; our own ping as we measure it, the others' as the server last sent them
-    std::vector<engine::PlayerRow> players;
+    // The scoreboard, by score (ties in slot order, as the snapshot lists them); our own ping as we measure it, the
+    // others' as the server last sent them
+    engine::PlayerRows players;
     for (const ScoreRow& row : rows)
     {
         const int score = mGameType == 3 ? row.tag : mGameType == 2 ? row.points : row.frags;
@@ -1980,13 +2112,19 @@ void net::Client::ShowRound()
         players.push_back({row.slot, engine::PlayerName(row.slot), score, row.money, row.frags, row.deaths, ping, you, engine::PlayerWasted(row.slot),
                            row.slot < 32 && (mChatting >> row.slot & 1), ready});
     }
-    std::stable_sort(players.begin(), players.end(), [](const engine::PlayerRow& a, const engine::PlayerRow& b) { return a.score > b.score; });
+    std::sort(players.begin(), players.end(), [](const engine::PlayerRow& a, const engine::PlayerRow& b) {
+        return a.score != b.score ? a.score > b.score : a.slot < b.slot;
+    });
     engine::SetStandings(players, mGameType);
     if (engine::MenuOpen())
     {
         const bool ready = mSlot < kRoundSlots && (r.ready >> mSlot & 1);
-        engine::OfferMenu(r.phase == kPhaseWarmup && r.minPlayers ? (ready ? 2 : 1) : 0,
-                          r.voteKind != kVoteNone && !mine ? "Vote to " + what : std::string());
+        engine::OverlayLine vote;
+        if (r.voteKind != kVoteNone && !mine)
+        {
+            vote.Format("Vote to %s", what.c_str());
+        }
+        engine::OfferMenu(r.phase == kPhaseWarmup && r.minPlayers ? (ready ? 2 : 1) : 0, vote.c_str());
     }
     // Held, or the pause menu's PLAYERS
     const bool fromMenu = Online() && engine::MenuOnPlayers();
@@ -1994,8 +2132,9 @@ void net::Client::ShowRound()
     if (r.voteKind != kVoteNone && !hidden)
     {
         lines.push_back("");
-        lines.push_back("Vote: " + what + "   " + std::to_string(bits(r.voteYes)) + " yes, " + std::to_string(bits(r.voteNo)) + " no   " +
-                        std::to_string(r.voteLeft) + " s" + (mine ? "" : pad ? "   Start: vote" : "   Y / N"));
+        engine::OverlayLine& line = lines.emplace_back();
+        line.Format("Vote: %s   %d yes, %d no   %d s%s", what.c_str(), bits(r.voteYes), bits(r.voteNo), (int)r.voteLeft,
+                    mine ? "" : pad ? "   Start: vote" : "   Y / N");
     }
     engine::SetNetPanel(lines);
 }
@@ -2006,7 +2145,7 @@ int net::Client::PeerPing(int slot) const
     return ms == kPingNone ? -1 : ms == kPingBot ? -2 : (int)ms;
 }
 
-void net::Client::ShowScoreboard(const std::vector<engine::PlayerRow>& players, bool shown, bool fromMenu)
+void net::Client::ShowScoreboard(const engine::PlayerRows& players, bool shown, bool fromMenu)
 {
     if (!shown)
     {
@@ -2014,48 +2153,46 @@ void net::Client::ShowScoreboard(const std::vector<engine::PlayerRow>& players, 
         return;
     }
     const engine::Round& r = engine::CurrentRound();
-    engine::Scoreboard board;
-    board.title = mMapTitle;
-    std::string game = mGameType == 3 ? "Tag" : mGameType == 2 ? "Points" : "Frags";
+    engine::Scoreboard& board = mBoard;
+    board.title.Set(mMapTitle.c_str());
+    engine::OverlayLine& game = board.lines[0];
+    game.Set(mGameType == 3 ? "Tag" : mGameType == 2 ? "Points" : "Frags");
     if (mFragLimit > 0 && mGameType != 3)
     {
-        game += std::string(", first to ") + (mGameType == 2 ? "$" : "") + std::to_string(mFragLimit);
+        game.Format(", first to %s%d", mGameType == 2 ? "$" : "", mFragLimit);
     }
-    std::string round;
+    game.Append("   ");
     if (r.phase == kPhaseWarmup)
     {
-        round = "warmup";
+        game.Append("warmup");
     }
     else if (r.phase == kPhaseCountdown)
     {
-        round = "round " + std::to_string(r.number) + " starting";
+        game.Format("round %d starting", r.number);
     }
     else if (r.phase == kPhaseResults)
     {
-        round = "round " + std::to_string(r.number - 1) + " over";
+        game.Format("round %d over", r.number - 1);
     }
     else
     {
-        round = "round " + std::to_string(r.number);
+        game.Format("round %d", r.number);
         if (r.secondsLeft > 0)
         {
-            char clock[24];
-            snprintf(clock, sizeof(clock), ", %d:%02d left", r.secondsLeft / 60, r.secondsLeft % 60);
-            round += clock;
+            game.Format(", %d:%02d left", r.secondsLeft / 60, r.secondsLeft % 60);
         }
     }
-    board.lines[0] = game + "   " + round;
     // The server's address until servers have a name
-    board.lines[1] = std::to_string(players.size()) + " of " + std::to_string(engine::PlayerCount()) + " players   " + mConfig.host + ":" +
-                     std::to_string(mConfig.port);
+    board.lines[1].Set("");
+    board.lines[1].Format("%zu of %d players   %s:%u", players.size(), engine::PlayerCount(), mConfig.host.c_str(), (unsigned)mConfig.port);
     // What the round panel it hides would have asked of this player
     const bool pad = engine::PadMode();
     const bool unready = r.phase == kPhaseWarmup && r.minPlayers && !(mSlot < kRoundSlots && (r.ready >> mSlot & 1));
     const bool vote = r.voteKind != kVoteNone && !(mSlot < kRoundSlots && ((r.voteYes | r.voteNo) >> mSlot & 1));
-    board.hint = fromMenu ? (pad ? "B: back" : "Esc: back")
-                 : vote   ? (pad ? "Vote in the Start menu" : "Vote: Y / N")
-                 : unready ? (pad ? "Ready in the Start menu" : "F1: ready")
-                           : "";
+    board.hint.Set(fromMenu  ? (pad ? "B: back" : "Esc: back")
+                   : vote    ? (pad ? "Vote in the Start menu" : "Vote: Y / N")
+                   : unready ? (pad ? "Ready in the Start menu" : "F1: ready")
+                             : "");
     board.scoreHeading = mGameType == 3 ? "Time IT" : mGameType == 2 ? "Points" : "Frags";
     board.clock = mGameType == 3;
     board.money = mGameType != 2;
@@ -2079,7 +2216,9 @@ void net::Client::BotRound()
     }
     else if (Env().botVoteMap2 && r.phase == kPhaseResults && !mMaps.empty() && mSlot < kRoundSlots && !r.mapChoice[mSlot])
     {
-        SendCommand("/map " + std::to_string((int)mMaps.size() >= Env().botVoteMap ? Env().botVoteMap : 1));
+        FixedText<16> command;
+        command.Format("/map %d", (int)mMaps.size() >= Env().botVoteMap ? Env().botVoteMap : 1);
+        SendCommand(command.c_str());
     }
     else if (Env().botVoteMap2 && r.voteKind != kVoteNone && mSlot < kRoundSlots && !((r.voteYes | r.voteNo) >> mSlot & 1))
     {

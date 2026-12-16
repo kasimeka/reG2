@@ -141,6 +141,7 @@ void WriteReject(BitWriter& w, const Reject& m);
 bool ReadReject(BitReader& r, Reject& m);
 // A line of text: a player's command (kMsgCommand) or a notice to show (kMsgNotice), at most 120 characters
 void WriteText(BitWriter& w, MsgType type, const std::string& text);
+void WriteText(BitWriter& w, MsgType type, const char* text); // the same, without a std::string
 bool ReadText(BitReader& r, std::string& text);
 // Every slot's ping in ms (kMsgPings): the one its client measures and reports in its kMsgPing
 const uint16_t kPingNone = 0xFFFF; // no player, or no ping known yet

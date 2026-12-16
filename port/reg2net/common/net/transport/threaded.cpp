@@ -43,6 +43,10 @@ class Ring
     {
         mHead.store(mHead.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     }
+    T& Slot(size_t i) // before either thread uses the ring
+    {
+        return mSlots[i];
+    }
 
   private:
     std::array<T, N> mSlots{};
@@ -73,7 +77,7 @@ const int kServiceMs = 1;
 class ThreadedTransport : public net::Transport
 {
   public:
-    explicit ThreadedTransport(net::Transport* inner) : mInner(inner), mThread([this] { Run(); })
+    explicit ThreadedTransport(net::Transport* inner) : mInner(inner), mReserved(Reserve()), mThread([this] { Run(); })
     {
     }
     ~ThreadedTransport() override
@@ -137,6 +141,18 @@ class ThreadedTransport : public net::Transport
     }
 
   private:
+    // Every slot's buffer a packet's payload, before the thread starts: the steady traffic (snapshot parts, pings,
+    // commands) never grows one; a bigger reliable message grows its buffer once
+    bool Reserve()
+    {
+        for (size_t i = 0; i < kRingSize; i++)
+        {
+            mIn.Slot(i).data.reserve(net::kMaxPayload);
+            mOut.Slot(i).data.reserve(net::kMaxPayload);
+        }
+        return true;
+    }
+
     void Queue(Outgoing::Type type, uint32_t peer)
     {
         if (Outgoing* out = mOut.Back())
@@ -194,6 +210,7 @@ class ThreadedTransport : public net::Transport
     Ring<Outgoing, kRingSize> mOut;
     std::atomic<uint32_t> mRtt{0};
     std::atomic<bool> mStop{false};
+    bool mReserved;
     std::thread mThread; // last: it starts once the rest is built
 };
 } // namespace

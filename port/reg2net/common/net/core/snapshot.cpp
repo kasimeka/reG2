@@ -4,6 +4,7 @@
 #include "snapshot.hpp"
 #include <algorithm>
 #include <bit>
+#include <stdio.h>
 #include <string.h>
 
 namespace
@@ -372,10 +373,48 @@ size_t net::EntryBits(const Schema& schema, const EntityState* from, const Entit
     return w.BitCount();
 }
 
-bool net::ReadDelta(BitReader& r, const Schema& schema, const Snapshot& from, Snapshot& to, DeltaCheck* check)
+namespace
+{
+bool ReadDeltaInto(net::BitReader& r, const net::Schema& schema, const net::Snapshot& from, net::Snapshot& to, net::DeltaCheck* check,
+                   size_t most);
+}
+
+bool net::ReadDelta(BitReader& r, const Schema& schema, const Snapshot& from, Snapshot& to, DeltaCheck* check, size_t most)
+{
+    const bool ok = ReadDeltaInto(r, schema, from, to, check, most);
+    if (check && !check->checked)
+    {
+        check->how.clear(); // how they came is the check's: without the sender's hashes, none
+    }
+    return ok;
+}
+
+namespace
+{
+using namespace net;
+bool ReadDeltaInto(BitReader& r, const Schema& schema, const Snapshot& from, Snapshot& to, DeltaCheck* check, size_t most)
 {
     to.entities.clear();
-    std::vector<uint8_t> how;
+    if (check)
+    {
+        check->checked = false;
+        check->bad.clear();
+        check->how.clear(); // its storage kept from the read before
+    }
+    // An entity into <to>, and how it came for the check; false past <most>
+    const auto keep = [&](const EntityState& e, DeltaCheck::How how) {
+        if (to.entities.size() == most)
+        {
+            printf("net: CHECK a snapshot of more than the %zu entities a client keeps: dropped\n", most);
+            return false;
+        }
+        to.entities.push_back(e);
+        if (check)
+        {
+            check->how.push_back(how);
+        }
+        return true;
+    };
     const uint32_t count = r.VarU();
     if (count > (uint32_t)(from.entities.size() + r.BitsLeft()))
     {
@@ -394,8 +433,10 @@ bool net::ReadDelta(BitReader& r, const Schema& schema, const Snapshot& from, Sn
         }
         while (i < from.entities.size() && from.entities[i].id < id) // unchanged ones come along
         {
-            to.entities.push_back(from.entities[i++]);
-            how.push_back(DeltaCheck::kCarried);
+            if (!keep(from.entities[i++], DeltaCheck::kCarried))
+            {
+                return false;
+            }
         }
         const EntityState* base = i < from.entities.size() && from.entities[i].id == id ? &from.entities[i] : NULL;
         if (base)
@@ -434,13 +475,17 @@ bool net::ReadDelta(BitReader& r, const Schema& schema, const Snapshot& from, Sn
         {
             return false;
         }
-        to.entities.push_back(s);
-        how.push_back(op == kCreate ? DeltaCheck::kCreated : DeltaCheck::kUpdated);
+        if (!keep(s, op == kCreate ? DeltaCheck::kCreated : DeltaCheck::kUpdated))
+        {
+            return false;
+        }
     }
     while (i < from.entities.size())
     {
-        to.entities.push_back(from.entities[i++]);
-        how.push_back(DeltaCheck::kCarried);
+        if (!keep(from.entities[i++], DeltaCheck::kCarried))
+        {
+            return false;
+        }
     }
     if (r.Overflow())
     {
@@ -458,7 +503,7 @@ bool net::ReadDelta(BitReader& r, const Schema& schema, const Snapshot& from, Sn
                 check->bad.push_back(k);
             }
         }
-        check->how.swap(how);
     }
     return !r.Overflow();
 }
+} // namespace

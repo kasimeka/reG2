@@ -12,6 +12,8 @@
 #include "recording.hpp"
 #include "round_flow.hpp"
 #include "session.hpp"
+#include <array>
+#include <bitset>
 #include <memory>
 #include <optional>
 #include <string>
@@ -66,6 +68,7 @@ struct CorrectionStats
 class Client
 {
   public:
+    Client(); // everything a session uses, allocated here
     // Connects and waits for the server's welcome (a few seconds at most): then the game to start is known
     bool Connect(const ClientConfig& config, engine::NetworkGame* pGame, std::string* error);
     // The same without waiting (the frontend's network page): PollConnect each frame, 1 welcomed, 0 not yet, -1 failed
@@ -96,8 +99,8 @@ class Client
         uint16_t typed = 0; // what its key press typed here (InputCmd::typed)
         uint32_t shownTick = 0; // the tick <predX>, <predY> and <shown> are for (0: none)
         float predX = 0, predY = 0; // where the local player was predicted to be
-        std::vector<engine::ReplicaPos> shown; // where the mapped cars and peds were shown (the display error)
-        std::vector<engine::ReplicaPos> players; // and the players (id: player + 1)
+        engine::ReplicaList shown; // where the mapped cars and peds were shown (the display error)
+        PerPlayer<engine::ReplicaPos> players; // and the players (id: player + 1)
     };
     // For the log, every 300 frames
     struct Stats
@@ -127,12 +130,12 @@ class Client
     void OnSnapshot(BitReader& r);
     void ReportBadEntities(const SnapshotHeader& h, const Snapshot& base, const Snapshot& snap, const DeltaCheck& check);
     void OnSnapshotPart(BitReader& r);
-    bool TakeEvents(std::vector<TransportEvent>& events, uint32_t* pRecordedInput);
+    bool TakeEvents(const TransportEvent** pEvents, size_t* pCount, uint32_t* pRecordedInput);
     uint32_t ChooseInput(uint32_t recordedInput);
     void StartBot();
     void CountTestStats();
     void RecordTick();
-    void HandleEvents(const std::vector<TransportEvent>& events);
+    void HandleEvents(const TransportEvent* events, size_t count);
     void TakeSnapshot();
     bool Saved(uint32_t tick) const; // the save of that tick, to reconcile a snapshot of it
     void FastForward(int ticks); // the ticks a jump forward skips, run at once, saved
@@ -149,7 +152,9 @@ class Client
     void Resimulate(uint32_t s);
     void MeasureShownError(const Snapshot& snap);
     void TakePlayerStates(const Snapshot& snap);
-    void Blend(const std::vector<engine::Pose>& shown);
+    void Blend(const engine::PoseList& shown);
+    typedef FixedMap<uint32_t, const engine::Pose*, engine::PoseList::capacity()> PosesById;
+    PosesById mPosesById; // Blend's, of the poses before
     void RecordShown(); // what this tick shows, once its snapshot's correction is blended in (the display error)
     void PrintStats(const Snapshot& snap);
     int PacedTickUs();
@@ -164,7 +169,7 @@ class Client
     void ActOnMenu(); // what the pause menu chose: leave, ready, a vote
     std::string NoAnswer() const; // a join's error when the server never answered
     // The round flow (session/round_flow.cpp), a client's part: its commands to the server, its keys, the panel
-    void SendCommand(const std::string& text);
+    void SendCommand(const char* text);
     void RoundKeys(uint32_t& local, uint32_t key); // F1 ready in the warmup, Y / N on an open vote
     void CompleteChat(uint32_t& local, uint32_t key); // Tab in a command line: completed (CompleteCommand)
     void WatchChat(); // a chat line typed to its end that starts with '/' goes as a command
@@ -172,9 +177,11 @@ class Client
     void ShowRound(); // the warmup, countdown, results and an open vote over the frame
     // The scoreboard over the frame if <shown> (SCORES or the gamepad's Back held, the pause menu's PLAYERS <fromMenu>,
     // GTA2_NET_SCOREBOARD=1), else hidden
-    void ShowScoreboard(const std::vector<engine::PlayerRow>& players, bool shown, bool fromMenu);
+    void ShowScoreboard(const engine::PlayerRows& players, bool shown, bool fromMenu);
+    engine::PanelLines mPanel; // ShowRound's
+    engine::Scoreboard mBoard; // ShowScoreboard's
     int PeerPing(int slot) const; // PlayerRow::ping's: -1 unknown, -2 an arena bot
-    std::string RoundCorner() const;
+    void RoundCorner(engine::OverlayLine& out) const;
     void BotRound(); // a bot readies up and votes
     bool TakePong(const TransportEvent& e); // a pong (the ping's round trip measured): not for the frame
     void SendPing();
@@ -234,11 +241,17 @@ class Client
         return s && s->slackKnown;
     }
     uint32_t mTick = 0;
-    std::vector<std::unique_ptr<engine::SavedWorld>> mSaves;
-    std::vector<bool> mStale; // by mSaves' index: a resimulation went past its tick without saving it
+    static const int kSaves = 32; // ticks a snapshot may be behind and still be reconciled (about 1 s)
+    std::array<std::unique_ptr<engine::SavedWorld>, kSaves> mSaves; // by tick % kSaves
+    std::bitset<kSaves> mStale; // by mSaves' index: a resimulation went past its tick without saving it
     TickRecord mHist[kRing];
-    std::vector<uint32_t> mRemote; // other players' last inputs, from snapshots
-    std::vector<uint32_t> mRemoteSeen; // and as the newest snapshot had them
+    PerPlayer<uint32_t> mRemote; // other players' last inputs, from snapshots
+    PerPlayer<uint32_t> mRemoteSeen; // and as the newest snapshot had them
+    // A reconcile's: what the frame would have shown before it, and what it shows after (Blend)
+    engine::PoseList mPosesBefore, mPosesNow;
+    Snapshot mIncoming; // a snapshot being read (OnSnapshot), before it is kept
+    DeltaCheck mIncomingCheck;
+    BitWriter mWriter; // a message being written
     ForwardedInputs mForwarded[kRing]; // the other players' controls after each snapshot's tick (its header's)
     ForwardedInputs mKnown; // those of the snapshot the game took last, for the ticks after <mKnownTick>
     uint32_t mKnownTick = 0;
@@ -259,11 +272,18 @@ class Client
         uint32_t fromTick = 0, snapshots = 0, reconciles = 0, resimTicks = 0;
     };
     LinkStats mLink;
-    std::string mLinkShown;
+    FixedText<64> mLinkShown;
     LinkWarning mWarning; // the bad connection icon
     LinkLevel mWarningShown = kLinkGood;
     long long mPingShownMs = 0, mLastSnapshotMs = 0, mPingSentMs = 0;
-    std::vector<TransportEvent> mPending; // what Idle polled, for the next frame
+    // What came since the last frame (Idle's polls and the frame's own), for it; a replay's frame from its recording.
+    // The slots' buffers trade places with the transport's (Poll swaps them), each reserved a payload at the start.
+    // Full, the rest waits in the transport for the next frame
+    static const int kMaxEvents = 64; // two seconds of a tick's snapshot and ping
+    TransportEvent mEvents[kMaxEvents];
+    int mEventCount = 0;
+    std::vector<TransportEvent> mReplayEvents;
+    void PollEvents();
     std::string mScr; // the map's script (a rejoin must find the same)
     uint32_t mSession = 0; // the server's run (a rejoin must find the same: a restarted server has another game)
     uint32_t mToken = 0; // our slot's (the welcome's): a rejoin's hello shows it to have the slot back as it was
@@ -285,7 +305,7 @@ class Client
     {
         int slot, frags, deaths, tag, points, money; // tag: the seconds "it" in a tag game
     };
-    std::vector<ScoreRow> mResultsRows; // the scores as the results began
+    std::optional<PerPlayer<ScoreRow>> mResults; // the scores as the results began, until the next game starts
     bool mWasChatting = false;
     uint32_t mChatTick = 0; // the snapshot KeepChatLines last looked at
     uint32_t mChatting = 0; // bit per player: typing a line in that snapshot
@@ -293,8 +313,8 @@ class Client
     uint32_t mMapCursor = 0; // the results' map under the cursor (0-based): Enter, or a gamepad's A, chooses it
     std::string mLeftWhy;
     uint32_t mMenuKeyFrame = 0, mMenuKey = 0; // the pause menu's last key and its frame (held: once)
-    std::vector<bool> mWasWasted; // the test log: deaths this game carried out per player
-    std::vector<int> mLocalDeaths;
+    PerPlayer<bool> mWasWasted; // the test log: deaths this game carried out per player
+    PerPlayer<int> mLocalDeaths;
     Stats mStats;
     ClientProbe mProbe; // the checks and test logs (port/net/dev)
 };
