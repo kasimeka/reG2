@@ -30,6 +30,37 @@ gets back the hooks its own code consults. reG2 and gta2-re-android both fill th
 The boundary's files are generated (`tools/gen_boundary.py`) from reG2's headers and the engine's uses, so a new
 reG2 commit regenerates it, and reG2's own adapter (`adapters/reg2`) is generated with it.
 
+## Regenerating it
+
+```sh
+tools/boundary.sh REG2_CHECKOUT BUILD_DIR
+```
+
+Run with bash 4 or later (as `sync.sh`). `REG2_CHECKOUT` is reG2 at `client/upstream.json`'s commit: the netcode as reG2 had it in `port/net`, on reG2's own
+headers. `BUILD_DIR` is a build of it configured with CMake; the script writes its compile database there. It needs
+Python with libclang's bindings (`clang.cindex`; with Nix:
+`nix shell --impure --expr '(import <nixpkgs> {}).python3.withPackages (p: [ p.libclang ])'`). A libclang other than
+the compiler's may not find the C++ library's headers: `NETAPI_EXTRA` and `GAME_MODEL_EXTRA` add clang arguments to the
+two parses (on macOS, `-isysroot $(xcrun --show-sdk-path) -isystem $(xcrun --show-sdk-path)/usr/include/c++/v1`).
+
+The steps, each a tool here:
+
+1. `netapi.py`: every game declaration the netcode references (each netcode file parsed with its compile command),
+   with the files that use it: the uses.
+2. `game_model.py`: reG2's game model, every record, enum, global and free function the headers of
+   `tools/model_headers.txt` declare. The boundary has every enum of `Source/` the model has, so that list decides
+   which: it is the set the committed files were made from.
+3. `gen_boundary.py`: from the two, `include/reg2client/game_generated.hpp` (the enums, value types, handles and the
+   tables a host fills), `game_views.hpp` (the views, globals and free functions by reG2's names) and reG2's layouts
+   (`adapters/reg2/game_reg2.inc`). Only what the netcode uses goes in: a member the engine never names has no layout
+   entry and no view field.
+4. `gen_reg2_tables.py`: reG2's operations, globals and functions tables (`adapters/reg2/game_reg2_tables.inc`), from
+   the generated header.
+
+The generated files are committed, so building the packages needs none of this. The uses come from the pinned
+netcode, not from `patches/`: an edit there that reaches a member the boundary lacks needs that member added to the
+generated files by hand, which a regeneration drops. Making the uses come from the packages themselves removes that.
+
 ## Rules
 
 - Engine changes are mechanical only: `Ped*` becomes `PedPtr`, includes become `reg2client/game.hpp`, and the few

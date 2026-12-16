@@ -676,8 +676,10 @@ class Gen:
             "static const reg2client::LayoutTable kReg2Layouts = {",
         ]
         for v in self.views:
-            ms = ", ".join(f".{f['name']} = (uint32_t)offsetof({ident(v)}, {f['name']})" for f in self.members(v))
-            out.append(f"    .{ident(v)} = {{.size = (uint32_t)sizeof({ident(v)}){', ' + ms if ms else ''}}},")
+            # reG2's own spelling (Object::TAny), but a template's identifier: offsetof can't take its comma
+            cls = ident(v) if "<" in v else v
+            ms = ", ".join(f".{f['name']} = (uint32_t)offsetof({cls}, {f['name']})" for f in self.members(v))
+            out.append(f"    .{ident(v)} = {{.size = (uint32_t)sizeof({cls}){', ' + ms if ms else ''}}},")
         out.append("};")
         return "\n".join(out)
 
