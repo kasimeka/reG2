@@ -1,0 +1,417 @@
+// reG2's Source/ang16.hpp, as the library's (tools/copy_fixed.py): do not edit.
+#pragma once
+#include "decomp.hpp"
+#include "fix16.hpp"
+
+namespace reg2client
+{
+
+
+extern Ang16 kAng180_669156;
+
+class Ang16
+{
+  public:
+    //   Ang16  and  Ang16
+    // 9.6f 0x40E670/0x41E0F0/0x40F4C0/0x40E690: setcc into a 32-bit register, so these return int, not bool
+    s32 operator>(const Ang16& other) const
+    {
+        return rValue > other.rValue;
+    }
+
+    s32 operator<(const Ang16& other) const
+    {
+        return rValue < other.rValue;
+    }
+
+    s32 operator>=(const Ang16& other) const
+    {
+        return rValue >= other.rValue;
+    }
+
+    s32 operator<=(const Ang16& other) const
+    {
+        return rValue <= other.rValue;
+    }
+
+    // 9.6f 0x41CFF0
+    s32 operator!=(const Ang16& other) const
+    {
+        return rValue != other.rValue;
+    }
+
+    Ang16& operator-=(const Ang16& other)
+    {
+        rValue -= other.rValue;
+        Normalize();
+        return *this;
+    }
+
+    Ang16& operator+=(const Ang16& other)
+    {
+        rValue += other.rValue;
+        Normalize();
+        return *this;
+    }
+
+    s32 operator==(const Ang16& other) const
+    {
+        return rValue == other.rValue;
+    }
+
+    Ang16 operator*(const Ang16& other) const
+    {
+        return Ang16((Fix16(rValue) * Fix16(other.rValue)).ToInt());
+    }
+
+    // 9.6f 0x40E5A0
+    // https://decomp.me/scratch/Rc5ql
+    Ang16 operator+(const Ang16& rhs) const
+    {
+        s16 value = rValue + rhs.rValue;
+        return Ang16(value, 0);
+    }
+
+    // operator+ with the normalizing constructor called out of line (AssignNormalized), for
+    // functions that ran out of inline expansions (Explosion::EmitBuildingDebris_22_23_24_25)
+    Ang16 Add_ool(const Ang16& rhs) const
+    {
+        s16 value = rValue + rhs.rValue;
+        return Ang16(&value, 0);
+    }
+
+    // 9.6f 0x40E5D0
+    Ang16 operator-(const Ang16& other)
+    {
+        s16 value = rValue - other.rValue;
+        return Ang16(value, 0);
+    }
+
+    // 9.6f 0x49E240, defined in CarPhysics.cpp
+    inline wchar_t* ThetaText();
+
+    Ang16 operator-() const
+    {
+        return Ang16(-rValue, 0);
+    }
+
+    //   Ang16  and  const int
+
+    bool operator>(const s32 other) const
+    {
+        return rValue > other;
+    }
+
+    bool operator<(const s32 other) const
+    {
+        return rValue < other;
+    }
+
+    bool operator>=(const s32 other) const
+    {
+        return rValue >= other;
+    }
+
+    bool operator<=(const s32 other) const
+    {
+        return rValue <= other;
+    }
+
+    Ang16 operator-=(const s32 other)
+    {
+        rValue -= other;
+        return *this;
+    }
+
+    Ang16 operator+=(const s32 other)
+    {
+        rValue += other;
+        return *this;
+    }
+
+    Ang16 operator<<(const s32 other)
+    {
+        rValue = rValue << other;
+        return *this;
+    }
+
+    Ang16 operator>>(const s32 other)
+    {
+        rValue = rValue >> other;
+        return *this;
+    }
+
+    Ang16 operator*(const s32 other)
+    {
+        rValue *= other;
+        return *this;
+    }
+
+    Ang16 operator=(const s32 other)
+    {
+        rValue = other;
+        return *this;
+    }
+
+    Ang16 operator-(const s32 other)
+    {
+        rValue -= other;
+        return *this;
+    }
+
+    inline s32 ToFloat() const
+    {
+        return rValue << 14;
+    }
+
+    inline s32 FromUnsignedToFloat() const
+    {
+        return static_cast<u16>(rValue) << 14;
+    }
+
+    inline void ConvertAndMultiply(Ang16* factor, Ang16* degrees)
+    {
+        Fix16 fix_1;
+        fix_1.mValue = degrees->FromUnsignedToFloat();
+        Fix16 fix_2;
+        fix_2.mValue = factor->ToFloat();
+        Fix16 fix_3;
+        fix_3.mValue = fix_2.MultiplyInt64(fix_1);
+
+        rValue = fix_3.ToInt();
+    }
+
+    REG2CLIENT_EXPORT void Normalize_406C20();
+
+    inline Ang16& Normalized()
+    {
+        Normalize_406C20();
+        return *this;
+    }
+
+    // 9.6f 0x401C10
+    // https://decomp.me/scratch/bB2VJ
+    void Normalize()
+    {
+        for (; rValue < 0; rValue += 1440)
+        {
+            ;
+        }
+        for (; rValue >= 1440; rValue -= 1440)
+        {
+            ;
+        }
+    }
+
+    REG2CLIENT_EXPORT static bool __stdcall IsAngleAhead(Ang16* pFrom, Ang16* pTo);
+
+    REG2CLIENT_EXPORT void SnapToAng4();
+    REG2CLIENT_EXPORT Ang16* AssignNormalized(const s16& value, s32 not_used);
+    REG2CLIENT_EXPORT Ang16 SubtractNormalized(const Ang16& toSub);
+    REG2CLIENT_EXPORT static Ang16 __stdcall Fix16_To_Ang16_482740(const Fix16& value);
+
+    // 10.5 0x409300 (AssignNormalized) is the out-of-line copy of the normalizing constructor
+    // Ang16(const s16&, s32) below (9.6f 0x401C60). VC6 calls it instead of inlining in functions that
+    // ran out of inline expansions. C++ can't declare the inline and the out-of-line copy of one
+    // constructor, so the out-of-line one is reached through these overloads.
+    Ang16(Ang16& input, s32 not_used)
+    {
+        AssignNormalized(input.rValue, not_used);
+    }
+
+    Ang16(const s16* value, s32 not_used)
+    {
+        AssignNormalized(*value, not_used);
+    }
+
+    // The value is stored as a dword, as 9.6f's 0x40F540 passes it to 0x401C60; the copy reads its low word
+    Ang16(const s32* value, s32 not_used)
+    {
+        AssignNormalized(*reinterpret_cast<const s16*>(value), not_used);
+    }
+
+    // The out-of-line copy of Ang16(Fix16& value, u8) (9.6f 0x401C40). A real constructor, not a
+    // method: when it is called out of line its 0 argument is pushed before the Fix16 argument is
+    // evaluated (ParticleManager::EmitImpactParticles). Also used by ScriptThread::SCRCMD_CRANE.
+    REG2CLIENT_EXPORT Ang16(Fix16* value, s32 not_used);
+
+    // 9.6f 0x40F520
+    inline static Fix16 __stdcall cosine(const Ang16& angle)
+    {
+        return gCos_table[angle.rValue];
+    }
+
+    // 9.6f 0x40F500
+    inline static Fix16 __stdcall sine(const Ang16& angle)
+    {
+        return gSin_table[angle.rValue];
+    }
+
+    // 9.6f 0x41FC20: the table value is the left operand (this) of the multiply
+    inline static void __stdcall PolarToCartesian_41FC20(REG2CLIENT_PORT_CONST Ang16& angle, REG2CLIENT_PORT_CONST Fix16& radius, Fix16& ret1, Fix16& ret2);
+
+    // Non-inlined version of above function
+    REG2CLIENT_EXPORT static void __stdcall PolarToCartesian_451730(Ang16& angle, REG2CLIENT_PORT_CONST Fix16& radius, Fix16& ret1, Fix16& ret2);
+
+    REG2CLIENT_EXPORT static s32 __stdcall GetAngleFace(const Ang16& angle);
+
+    // inlined from 0x40f580 on v9.6f
+    // I was tempted to put this on the Fix16 header, but that will create a circular dependency...
+    REG2CLIENT_EXPORT static Fix16 __stdcall Ang16_to_Fix16(const Ang16& v)
+    {
+        s32 value = v.rValue * 71;
+        return Fix16(value, 0);
+    }
+
+    // Reverse of above func
+    // OBS: REG2CLIENT_INLINE required to match Char::ApplyRandomRotationJitter
+    REG2CLIENT_INLINE static Ang16 __stdcall Fix16_To_Ang16_inlined_40F540(const Fix16& input)
+    {
+        return Ang16(input.GetRaw() / 71, 0);
+    }
+
+    // 9.6f 0x40F540
+    inline static Ang16 __stdcall Fix16_To_Ang16(const Fix16& input)
+    {
+        return Ang16(input.GetRaw() / 71, 0);
+    }
+
+    // Fix16_To_Ang16 with the normalizing Ang16 ctor called out of line (AssignNormalized),
+    // Trailer::UpdateTrailerAlignment
+    inline static Ang16 __stdcall Fix16_To_Ang16_ool_40F540(const Fix16& input)
+    {
+        // The quotient is stored as a dword, like 9.6f's 0x40F540 passing it to 0x401C60
+        s32 value = input.GetRaw() / 71;
+        return Ang16(&value, 0);
+    }
+
+    // 9.6f 0x41E110
+    // https://decomp.me/scratch/RKAuT
+    bool IsAxisAligned() const
+    {
+        return (rValue == 0 || rValue == 360 || rValue == 720 || rValue == 1080) ? true : false;
+    }
+
+    // 9.6f 0x41E3C0
+    bool jIsAxisAligned() const
+    {
+        return IsAxisAligned();
+    }
+
+    // 9.6f 0x401C60
+    // https://decomp.me/scratch/0qgcp
+    Ang16(const s16& value, s32 not_used) : rValue(value)
+    {
+        this->Normalize();
+    }
+
+    // 9.6f 0x40E590
+    Ang16() : rValue(0)
+    {
+    }
+
+    Ang16(s16 value, u8 null2) : rValue(value)
+    {
+        Normalize();
+    }
+
+    Ang16(s32 value) : rValue(value)
+    {
+    }
+
+    Ang16(Fix16 value) : rValue(value.mValue >> 14) // value.ToInt() breaks Map_0x370::SpawnMapObjects
+    {
+    }
+
+    // 9.6f func: 0x401C40
+    Ang16(REG2CLIENT_PORT_CONST Fix16& value, u8 zero)
+    {
+        rValue = value.ToInt();
+        Normalize();
+    }
+
+    // 9.6f 0x401CB0
+    Ang16 MultiplyByFix16(const Fix16& factor) const
+    {
+        return Ang16(Fix16(rValue) * factor, 0);
+    }
+
+    // MultiplyByFix16 with the multiply and the Fix16* constructor out of line. The product
+    // goes straight into the constructor call, so its 0 argument is pushed before the multiply
+    // (ParticleManager::EmitImpactParticles)
+    Ang16 MultiplyByFix16_401CB0_out_of_line(const Fix16& factor) const
+    {
+        return Ang16(const_cast<Fix16*>(&static_cast<const Fix16&>(Fix16(rValue).Multiply(factor))), 0);
+    }
+
+    // MultiplyByFix16 with the multiply inline and the Fix16* constructor out of line
+    // (ParticleManager::EmitWaterSplash)
+    Ang16 MultiplyByFix16_401CB0_ctor_ool(const Fix16& factor) const
+    {
+        Fix16 product = Fix16(rValue) * factor;
+        return Ang16(&product, 0);
+    }
+
+    // 9.6f 0x40E640
+    Fix16 divideBy(const Ang16& scale) const
+    {
+        return Fix16(rValue) / scale.rValue;
+    }
+
+    REG2CLIENT_EXPORT static Fix16 __stdcall NormalizeAngleDeltaScaled(Ang16& from, Ang16& to, Ang16& divisor);
+    REG2CLIENT_EXPORT u8 GetOctant() const;
+    REG2CLIENT_EXPORT u8 ToAng4() const;
+
+    // https://decomp.me/scratch/6VBR0  (matched)
+    // 9.6f 0x41FC90
+    static inline void __stdcall RotateVector(Fix16& xpos, Fix16& ypos, Ang16& rotation)
+    {
+        Fix16 old_xpos = xpos;
+        xpos = xpos * Ang16::cosine(rotation) + ypos * Ang16::sine(rotation);
+        ypos = (-old_xpos) * Ang16::sine(rotation) + ypos * Ang16::cosine(rotation);
+    }
+
+    s16 rValue;
+};
+
+#pragma warning(push)
+#pragma warning(disable : 4101)
+inline void __stdcall Ang16::PolarToCartesian_41FC20(REG2CLIENT_PORT_CONST Ang16& angle, REG2CLIENT_PORT_CONST Fix16& radius, Fix16& ret1, Fix16& ret2)
+{
+    // Never read: its optimizer entry is needed by CarAI::UpdateStateMachine (docs/match_attempts.md)
+    s32 unused;
+    ret1 = Ang16::sine(angle) * radius;
+    ret2 = Ang16::cosine(angle) * radius;
+}
+#pragma warning(pop)
+
+inline Ang16 operator-(const Ang16& a, const Ang16& b)
+{
+    return a.rValue - b.rValue;
+}
+
+class Ang8
+{
+  public:
+    //  maybe an Ang8 inline at 0x462EF0 in 9.6f
+    Ang16 convert_to_ang16() const
+    {
+        return Ang16((Fix16(rValue) / 256) * 1440);
+    }
+
+    u8 rValue;
+};
+
+// 9.6f 0x42A720
+inline void __stdcall RotateAndTranslatePoint(Fix16& inX,
+                                                         Fix16& inY,
+                                                         REG2CLIENT_PORT_CONST Ang16& rotation,
+                                                         Fix16& transX,
+                                                         Fix16& transY,
+                                                         Fix16& outX,
+                                                         Fix16& outY)
+{
+    outX = (((inX - transX) * Ang16::cosine(rotation)) + ((inY - transY) * Ang16::sine(rotation)));
+    outY = ((-(inX - transX) * Ang16::sine(rotation)) + ((inY - transY) * Ang16::cosine(rotation)));
+}
+} // namespace reg2client
