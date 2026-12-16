@@ -684,7 +684,7 @@ void TestSpawnSpots()
     CHECK(!net::SpawnBlock(std::vector<net::SpawnZone>(), 0, 0, w2, &x, &y, &z));
     TestWorld bare;
     bare.holes = {{50, 60}};
-    CHECK(!net::SpawnBlock({{50, 60, 1, 1}}, 0, 3, bare, &x, &y, &z));
+    CHECK(!net::SpawnBlock(std::vector<net::SpawnZone>{{50, 60, 1, 1}}, 0, 3, bare, &x, &y, &z));
     // Odd, even, flat and one-block zones, with holes and roofs: slot i on the i-th block in ring order
     const std::vector<net::SpawnZone> shapes = {{3, 4, 1, 1}, {3, 4, 2, 2}, {3, 4, 5, 5}, {3, 4, 6, 3}, {3, 4, 1, 7}, {3, 4, 8, 2}, {0, 0, 4, 9}};
     for (const net::SpawnZone& shape : shapes)
@@ -710,7 +710,7 @@ void TestSpawnSpots()
             const std::vector<std::pair<int, int>> want = RingOrder(shape, t);
             for (size_t i = 0; i < want.size() * 2; i++)
             {
-                CHECK(net::SpawnBlock({shape}, 0, (int)i, t, &x, &y, &z) && x == want[i % want.size()].first && y == want[i % want.size()].second);
+                CHECK(net::SpawnBlock(std::vector<net::SpawnZone>{shape}, 0, (int)i, t, &x, &y, &z) && x == want[i % want.size()].first && y == want[i % want.size()].second);
             }
         }
     }
@@ -718,11 +718,12 @@ void TestSpawnSpots()
     const std::vector<net::SpawnZone> four = {{10, 10, 2, 2}, {50, 10, 2, 2}, {10, 50, 2, 2}, {50, 50, 2, 2}};
     CHECK(net::SafeZone(four, 0, {}) == 0);
     CHECK(net::SafeZone(four, 2, {}) == 2);
-    CHECK(net::SafeZone(four, 0, {{100, 100}}) == 0); // the farthest
-    CHECK(net::SafeZone(four, 0, {{13, 11}}) == 3); // 1 block from zone 0
-    CHECK(net::SafeZone(four, 1, {{13, 11}, {51, 20}}) == 2);
-    CHECK(net::SafeZone(four, 0, {{11, 11}, {51, 11}, {11, 51}, {45, 45}}) == 3);
-    CHECK(net::SafeZone(four, 2, {{31, 31}}) == 2); // as far from every zone: the first in turn
+    using Places = std::vector<net::SpawnPlace>;
+    CHECK(net::SafeZone(four, 0, Places{{100, 100}}) == 0); // the farthest
+    CHECK(net::SafeZone(four, 0, Places{{13, 11}}) == 3); // 1 block from zone 0
+    CHECK(net::SafeZone(four, 1, Places{{13, 11}, {51, 20}}) == 2);
+    CHECK(net::SafeZone(four, 0, Places{{11, 11}, {51, 11}, {11, 51}, {45, 45}}) == 3);
+    CHECK(net::SafeZone(four, 2, Places{{31, 31}}) == 2); // as far from every zone: the first in turn
     printf("spawn spots ok\n");
 }
 

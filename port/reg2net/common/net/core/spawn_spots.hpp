@@ -1,8 +1,8 @@
 // port/net core (port/docs/netcode.md, "Maps and players"): where at a restart zone a player's ped starts, apart from the
 // others by its slot, and the look of one the map's script has no PLAYER_PED for; the same everywhere.
 #pragma once
+#include <span>
 #include <stdint.h>
-#include <vector>
 
 namespace net
 {
@@ -26,7 +26,7 @@ struct SpawnWorld
 // at the level of the zone's first one, through <zones>[first] then each next zone (wrapping), the <slot>-th (counted
 // round again past the last). From the map only, so a client predicting its respawn picks the server's block whatever
 // the other players do. False: no block with ground anywhere (the game's own spot then)
-bool SpawnBlock(const std::vector<SpawnZone>& zones, int first, int slot, const SpawnWorld& world, int* x, int* y, int* z);
+bool SpawnBlock(std::span<const SpawnZone> zones, int first, int slot, const SpawnWorld& world, int* x, int* y, int* z);
 
 struct SpawnPlace
 {
@@ -35,5 +35,5 @@ struct SpawnPlace
 
 // The zone a player starts at: the one whose nearest of <others> (the other living players) is farthest, the first in
 // turn from <first> (the restart zones' turn) among equals, so <first> with no others
-int SafeZone(const std::vector<SpawnZone>& zones, int first, const std::vector<SpawnPlace>& others);
+int SafeZone(std::span<const SpawnZone> zones, int first, std::span<const SpawnPlace> others);
 } // namespace net

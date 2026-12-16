@@ -97,6 +97,13 @@ class FixedVector
         mSize--;
         return at;
     }
+    iterator erase(iterator first, iterator last) // [first, last), as remove_if leaves it
+    {
+        NET_CHECK(first >= begin() && first <= last && last <= end(), "FixedVector erase outside it");
+        const iterator kept = std::move(last, end(), first);
+        mSize = (size_t)(kept - begin());
+        return first;
+    }
     T& operator[](size_t i)
     {
         NET_CHECK(i < mSize, "FixedVector index out of range");

@@ -434,7 +434,7 @@ void EndLeaving(PedPtr ped, const net::EntityState& e)
 }
 
 // The cars the snapshot's players sit in (NoteSeats)
-std::vector<CarPtr> gSeatsThere;
+net::FixedVector<CarPtr, net::kMaxPlayers> gSeatsThere;
 
 // At the door of a car another player sits in there, this game's jack (its pull predicted or not) the server's isn't
 // getting into any more: called off, the victim put back in its seat by its own SettleCar

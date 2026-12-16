@@ -407,7 +407,7 @@ void net::engine::Apply(const Snapshot& snap)
     const s16 zoneTurn = ZoneTurn(); // the server's: a player put in the game here takes a restart zone in its turn
     ApplySlots(snap);
     ZoneTurn() = zoneTurn;
-    std::vector<const EntityState*> settle;
+    net::FixedVector<const EntityState*, net::kMaxPlayers> settle;
     NoteSeats(snap);
     for (const EntityState& e : snap.entities)
     {
@@ -462,7 +462,7 @@ struct ShownDead
     s16 mId;
     int32_t mX, mY;
 };
-std::vector<ShownDead> gShownDead;
+net::FixedVector<ShownDead, net::engine::kMaxPeds> gShownDead; // peds' sprites
 int32_t gShownPlayer[MAX_PLAYERS][2];
 bool gShownAlive[MAX_PLAYERS];
 // A corpse the reconcile moved glides there this many ticks; further than kGlideFar it jumps

@@ -75,7 +75,7 @@ bool InZone(const net::SpawnZone& zone, const net::SpawnWorld& world, int* skip,
 }
 } // namespace
 
-bool net::SpawnBlock(const std::vector<SpawnZone>& zones, int first, int slot, const SpawnWorld& world, int* x, int* y, int* z)
+bool net::SpawnBlock(std::span<const SpawnZone> zones, int first, int slot, const SpawnWorld& world, int* x, int* y, int* z)
 {
     const int n = (int)zones.size();
     const int start = first >= 0 && first < n ? first : 0;
@@ -110,7 +110,7 @@ float ZoneDistance(const net::SpawnZone& zone, const net::SpawnPlace& p)
 }
 } // namespace
 
-int net::SafeZone(const std::vector<SpawnZone>& zones, int first, const std::vector<SpawnPlace>& others)
+int net::SafeZone(std::span<const SpawnZone> zones, int first, std::span<const SpawnPlace> others)
 {
     const int n = (int)zones.size();
     const int start = first >= 0 && first < n ? first : 0;

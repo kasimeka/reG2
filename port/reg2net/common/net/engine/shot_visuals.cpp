@@ -6,9 +6,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <map>
+#include <algorithm>
 #include <tuple>
-#include <unordered_map>
 #include "reg2client/host.hpp"
 #include "reg2client/rand/owner.hpp"
 #include "reg2client/game.hpp"
@@ -66,9 +65,20 @@ struct Record
     bool pending; // its tick resimulated since, not made again yet
 };
 
-std::map<Key, Record> gRecords;
-std::unordered_map<PedPtr, int> gMadeThisTick;
-std::unordered_map<PedPtr, uint32_t> gFlashTick; // the tick of the last shot its flash was shown for
+// By key, in its order (a shot's pellets together, for their one flash), as a std::map had them. The other players' gun
+// shots of kMostAge ticks: a new one finding it full isn't shown slid from the gun (the game's own shot is)
+const size_t kMaxRecords = 2048;
+typedef std::pair<Key, Record> Entry;
+net::FixedVector<Entry, kMaxRecords> gRecords;
+net::FixedMap<PedPtr, int, net::kMaxPlayers> gMadeThisTick; // the shooters: players
+// The tick of the last shot its flash was shown for: kept through a game, a respawned player's new ped beside its
+// old one (one per ped pool slot at most)
+net::FixedMap<PedPtr, uint32_t, kMaxPeds> gFlashTick;
+
+Entry* FindRecord(const Key& key)
+{
+    return std::lower_bound(gRecords.begin(), gRecords.end(), key, [](const Entry& e, const Key& k) { return e.first < k; });
+}
 
 bool Alive(const Record& r)
 {
@@ -119,7 +129,21 @@ void net::engine::ShotVisMade(ObjectPtr o)
         return; // not its gun's
     }
     const Key key(p, Cycle(), gMadeThisTick[p]++);
-    Record& r = gRecords[key];
+    Entry* at = FindRecord(key);
+    if (at == gRecords.end() || at->first != key)
+    {
+        if (gRecords.full())
+        {
+            return;
+        }
+        // In its place: the ones after it move up one
+        const size_t i = (size_t)(at - gRecords.begin());
+        gRecords.push_back(Entry());
+        std::move_backward(gRecords.begin() + i, gRecords.end() - 1, gRecords.end());
+        gRecords[i] = Entry(key, Record());
+        at = gRecords.begin() + i;
+    }
+    Record& r = at->second;
     if (r.done)
     {
         return;
@@ -166,7 +190,7 @@ void net::engine::ShotVisFrame()
     const auto away = [&](float x, float y) {
         return me ? sqrtf((x - me->mXy.x.ToFloat()) * (x - me->mXy.x.ToFloat()) + (y - me->mXy.y.ToFloat()) * (y - me->mXy.y.ToFloat())) : 0.0f;
     };
-    for (auto it = gRecords.begin(); it != gRecords.end();)
+    for (Entry* it = gRecords.begin(); it != gRecords.end();)
     {
         Record& r = it->second;
         See(r);

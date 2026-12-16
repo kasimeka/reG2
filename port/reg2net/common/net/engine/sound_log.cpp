@@ -47,13 +47,36 @@ struct SoundEvent
     uint32_t mTick;
     SampleCopy mSample;
 };
-std::vector<SoundEvent> sHeard; // asked for by the live frames, or added as owed
-std::vector<SoundEvent> sWould; // asked for by resimulated ticks, the newest resimulation's of each tick
+const uint32_t kKeep = 64; // ticks of the logs
+// A tick's requests are at most its sample queue's (SOUND_CHANNELS: 32 at most) and a vocal line. The live log takes
+// them once a frame (four a tick at 120 Hz), the resimulated one once a resimulated tick (a reconcile reruns several,
+// until they settle), and a game's last window stays until a new round's ticks pass it: room for four times twice the
+// logs' ticks of them (net_check's rounds peaked at about 3100 heard; a crowded game on a phone passed 4224 resimulated).
+// Zeroed statics: only the pages written are committed. Full, an event is dropped (its sound not given), said once a game
+const size_t kMaxEvents = 4 * 2 * kKeep * (32 + 1);
+typedef net::FixedVector<SoundEvent, kMaxEvents> Events;
+Events sHeard; // asked for by the live frames, or added as owed
+Events sWould; // asked for by resimulated ticks, the newest resimulation's of each tick
+bool sFullSaid;
 uint32_t sSnapTick; // the last restore's, as the game's cycle
 uint32_t sSettled; // the newest tick whose requests were given
 bool sRestored;
 bool sResimStep; // in a resimulated tick's game step
-const uint32_t kKeep = 64; // ticks of the logs
+
+template <class Events>
+void Note(Events& out, const SoundEvent& e)
+{
+    if (out.full())
+    {
+        if (!sFullSaid)
+        {
+            printf("net: CHECK a sound log is full (%zu events): a sound dropped\n", out.capacity());
+            sFullSaid = true;
+        }
+        return;
+    }
+    out.push_back(e);
+}
 
 const s32 kCarOwner = 1, kCharOwner = 2, kObjectOwner = 3;
 
@@ -106,7 +129,8 @@ bool Heard(const SoundEvent& e)
 }
 
 // The one-shot requests in the sound's queue (a loop, mLoopCount 0, goes on by the kept channels)
-void TakeRequests(std::vector<SoundEvent>& out, uint32_t tick)
+template <class Events>
+void TakeRequests(Events& out, uint32_t tick)
 {
     sound_objView s = gSound_obj;
     const u8 q = s.mnActiveSampleQueue;
@@ -127,11 +151,11 @@ void TakeRequests(std::vector<SoundEvent>& out, uint32_t tick)
         // An AI driver's insult or beep (HandleAICarHornBeep) takes the next of a shared count, 100 to 199; an object's
         // by its sample, as a small blast and a car's bang there are two
         sound = kind == kCarOwner && sound >= 100 ? 100 : kind == kObjectOwner ? r.mSampIdx : sound;
-        out.push_back({e.mpObj->mpAny.pAny, kind, id, sound, r.mObj.mX.ToInt(), r.mObj.mY.ToInt(), tick, r});
+        Note(out, {e.mpObj->mpAny.pAny, kind, id, sound, r.mObj.mX.ToInt(), r.mObj.mY.ToInt(), tick, r});
     }
     if (s.mVocals.mPendingVoice)
     {
-        out.push_back({&s.mVocals, 0, 0, (u32)s.mVocals.mPendingVoice, 0, 0, tick, SampleCopy()});
+        Note(out, {&s.mVocals, 0, 0, (u32)s.mVocals.mPendingVoice, 0, 0, tick, SampleCopy()});
     }
 }
 
@@ -188,7 +212,8 @@ void GiveOwed()
         return;
     }
     const uint32_t upTo = sSnapTick + 1; // the snapshot's next tick runs with the server's state and inputs
-    std::vector<SoundEvent> given;
+    static Events given; // of sWould's
+    given.clear();
     for (const SoundEvent& w : sWould)
     {
         if (w.mTick <= sSettled || w.mTick > upTo)
@@ -199,10 +224,10 @@ void GiveOwed()
         if (Heard(w))
         {
             net::engine::gSoundStats[1]++;
-            sHeard.push_back(w); // the same sound asked for again (a held one, a death a snapshot carries out again)
+            Note(sHeard, w); // the same sound asked for again (a held one, a death a snapshot carries out again)
             continue;
         }
-        sHeard.push_back(w);
+        Note(sHeard, w);
         bool again = false; // one owner's sound once a frame
         for (const SoundEvent& g : given)
         {
@@ -283,7 +308,7 @@ void LiveRequests(bool requested)
         // The vocal line is taken while the entities ask for theirs
         if (gSound_obj->mVocals.mPendingVoice)
         {
-            sHeard.push_back({&gSound_obj->mVocals, 0, 0, (u32)gSound_obj->mVocals.mPendingVoice, 0, 0, tick, SampleCopy()});
+            Note(sHeard, {&gSound_obj->mVocals, 0, 0, (u32)gSound_obj->mVocals.mPendingVoice, 0, 0, tick, SampleCopy()});
         }
         return;
     }
@@ -345,7 +370,8 @@ void net::engine::SoundLogResimTick(bool applied)
     }
     s.ClearRequestedQueue();
     // No radio, police radio, vocal line, frontend or pager: they play streams of their own, kept as they are
-    std::vector<SoundObject*> off;
+    static net::FixedVector<SoundObject*, 1020> off; // sound_obj::mAudioEntities'
+    off.clear();
     for (u32 j = 0; j < s.m444CNAudioEntitiesCount; j++)
     {
         SoundObject* o = s.mAudioEntities[s.mAudioEntityOrderList[j]].mpObj;
@@ -378,6 +404,7 @@ void net::engine::SoundLogNewGame()
 {
     sHeard.clear();
     sWould.clear();
+    sFullSaid = false;
     sRestored = false;
     sSettled = 0;
 }
