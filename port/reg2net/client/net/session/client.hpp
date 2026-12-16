@@ -6,13 +6,16 @@
 #include "../transport/transport.hpp"
 #include "../dev/client_probe.hpp"
 #include "bot.hpp"
+#include "link_state.hpp"
 #include "link_warning.hpp"
 #include "pacing.hpp"
 #include "recording.hpp"
 #include "round_flow.hpp"
 #include "session.hpp"
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace net
@@ -77,11 +80,14 @@ class Client
     void Idle(); // between frames: a pong timed as it arrives, the rest kept for the frame
 
   private:
-    struct Parts
+    // A snapshot coming in parts, being put together: its pieces as they came, by index
+    struct Assembly
     {
-        uint32_t tick = 0;
-        int count = 0, have = 0;
-        std::vector<std::vector<uint8_t>> pieces;
+        uint32_t tick;
+        int count;
+        uint32_t have; // bit per index
+        uint16_t sizes[kMaxParts];
+        uint8_t pieces[kMaxParts][kMaxPayload];
     };
     // What this client did and saw at a tick (by tick % kRing)
     struct TickRecord
@@ -137,6 +143,7 @@ class Client
     bool ChangeGame(const std::string& map, const std::string& gmp, const std::string& sty, const std::string& scr, const MapPrint& print,
                     int game, int players, int slot, uint32_t endTick);
     void StartOver(); // a new game (the next map): synced again from its first snapshot
+    void ForgetSnapshots();
     void Resync(const Snapshot& snap);
     void Reconcile(const Snapshot& snap);
     void Resimulate(uint32_t s);
@@ -172,9 +179,19 @@ class Client
     bool TakePong(const TransportEvent& e); // a pong (the ping's round trip measured): not for the frame
     void SendPing();
 
+    bool Online() const
+    {
+        return link::IsOnline(mConnection);
+    }
+    bool HasLeft() const
+    {
+        return link::HasLeft(mConnection);
+    }
+    void SendHello(); // to the transport just connected: a join's, or a rejoin's with our session and token
+
     ClientConfig mConfig;
-    std::unique_ptr<Transport> mTransport;
-    bool mConnected = false;
+    std::unique_ptr<Transport> mTransport; // none while a reconnect waits for its next attempt, and once left
+    link::State mConnection = link::Left{}; // until a join or a replay starts
     int mSlot = 0;
     int mNextSlot = 0; // ours in the next game, during a map change's pause (the slots are renumbered); else mSlot
     int mTickMs = 33;
@@ -184,20 +201,38 @@ class Client
 
     // Snapshots by tick % kRing: the baselines
     Snapshot mReceived[kRing];
-    Parts mParts[4]; // snapshots coming in parts, by tick % 4
+    std::optional<Assembly> mParts[4]; // snapshots coming in parts, by tick % 4
+    uint8_t mWhole[kMaxParts * kMaxPayload]; // the last one put together
     uint32_t mLatestTick = 0;
     uint32_t mTakenTick = 0; // the newest snapshot this game took (our ack: the server counts us in the game by it)
     int mSlack = 0; // how many ticks early our commands reach the server (newest command - next tick)
-    bool mSlackKnown = false;
     Pacer mPacer;
-    uint32_t mJumpTick = 0; // our tick at the last jump
-    uint32_t mLateSince = 0; // the first snapshot of a run that said our commands were late (0: none)
+    std::optional<uint32_t> mLateSince; // the first snapshot of a run that said our commands were late
     uint32_t mLastCmdTick = 0; // the newest snapshot's last command of ours the server had
     bool mCmdsCame = false; // it had a newer one than the snapshot before
     bool mNewSnapshot = false;
 
-    // Prediction: this game's tick (the server tick it is predicting) and the game saved after each tick
-    bool mSynced = false;
+    // Prediction: whether this game runs ahead of the server's snapshots yet (a new game, a rejoin: not until a
+    // snapshot syncs it), its tick (the server tick it is predicting) and the game saved after each tick
+    struct Unsynced
+    {
+    };
+    struct Synced
+    {
+        uint32_t frame; // ours, at the sync
+        uint32_t jumpTick; // our tick at the last jump
+        bool slackKnown; // the server has heard of our ticks since that jump: mSlack is about them
+    };
+    std::variant<Unsynced, Synced> mSync = Unsynced{};
+    bool IsSynced() const
+    {
+        return std::holds_alternative<Synced>(mSync);
+    }
+    bool SlackKnown() const
+    {
+        const Synced* s = std::get_if<Synced>(&mSync);
+        return s && s->slackKnown;
+    }
     uint32_t mTick = 0;
     std::vector<std::unique_ptr<engine::SavedWorld>> mSaves;
     std::vector<bool> mStale; // by mSaves' index: a resimulation went past its tick without saving it
@@ -227,12 +262,8 @@ class Client
     std::string mLinkShown;
     LinkWarning mWarning; // the bad connection icon
     LinkLevel mWarningShown = kLinkGood;
-    long long mPingShownMs = 0, mLastSnapshotMs = 0, mReconnectMs = 0, mPingSentMs = 0;
+    long long mPingShownMs = 0, mLastSnapshotMs = 0, mPingSentMs = 0;
     std::vector<TransportEvent> mPending; // what Idle polled, for the next frame
-    int mReconnects = 0; // attempts since the connection dropped
-    long long mLostMs = 0; // when it dropped
-    bool mHelloSent = false; // joining: connected, waiting for the welcome
-    long long mJoinWaitMs = 0; // joining: since when we wait (6 s each for the connection and the welcome)
     std::string mScr; // the map's script (a rejoin must find the same)
     uint32_t mSession = 0; // the server's run (a rejoin must find the same: a restarted server has another game)
     uint32_t mToken = 0; // our slot's (the welcome's): a rejoin's hello shows it to have the slot back as it was
@@ -242,12 +273,10 @@ class Client
     int mMarks = 0; // mark key presses (F12 or the key under Esc) (ChooseInput)
     engine::Round mRound; // the last one announced
     int mGeneration = 0; // engine::GameGeneration's, of the game running
-    long long mGameStartMs = 0; // when this game started here (0: the join's game)
-    uint32_t mSyncFrame = 0; // the frame of this game's first sync
+    std::optional<long long> mGameStartMs; // when this game started here (none: the join's game)
     uint32_t mGameJumps = 0, mGameCatchUps = 0; // this game's Resyncs and FastForwards
-    int mServerGame = -1; // the server's game we take snapshots of (the welcome's, the next after a map change)
+    std::optional<int> mServerGame; // the server's game we take snapshots of (the welcome's, the next after a map change)
     uint32_t mMarkFrame = 0;
-    bool mLeft = false; // left the server (the pause menu's LEAVE GAME, a kick, a lost server)
     std::vector<std::string> mMaps; // what a map vote chooses from (the welcome's)
     std::vector<std::string> mMapTitles; // their names as players know them (MapTitle)
     std::vector<int> mMapPlayers; // the players each is made for (MapOwnPlayers), shown with it

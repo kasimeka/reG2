@@ -31,7 +31,7 @@ endif()
 
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
-    foreach(t pacing link_warning)
+    foreach(t pacing link_warning link_state)
         add_executable(test_${t} ${NET}/tests/test_${t}.cpp)
         target_link_libraries(test_${t} PRIVATE reg2client)
         target_include_directories(test_${t} PRIVATE ${NET} ${REG2NET_COMMON_NET_DIRS})

@@ -191,6 +191,8 @@ const int kMaxParts = 8;
 const size_t kPartHeader = 8; // the most a part's header takes, in bytes
 void WriteSnapshotParts(const std::vector<uint8_t>& message, uint32_t tick, std::vector<std::vector<uint8_t>>& parts);
 bool ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCount, std::vector<uint8_t>& piece);
+// The same into <piece>, <capacity> bytes: false, as for a malformed part, if the piece is bigger
+bool ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCount, uint8_t* piece, size_t capacity, size_t* pSize);
 void WriteSnapshotHeader(BitWriter& w, const SnapshotHeader& h); // then the delta (snapshot.hpp)
 bool ReadSnapshotHeader(BitReader& r, SnapshotHeader& h);
 } // namespace net

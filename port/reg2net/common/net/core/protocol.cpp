@@ -474,3 +474,18 @@ bool net::ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCou
     piece.resize(left);
     return left > 0 && r.Bytes(piece.data(), left);
 }
+
+bool net::ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCount, uint8_t* piece, size_t capacity, size_t* pSize)
+{
+    *pTick = r.VarU();
+    *pIndex = (int)r.Bits(3);
+    *pCount = (int)r.Bits(3) + 1;
+    if (r.Overflow() || *pIndex >= *pCount)
+    {
+        return false;
+    }
+    // The rest, byte-aligned
+    const size_t left = r.BitsLeft() / 8;
+    *pSize = left;
+    return left > 0 && left <= capacity && r.Bytes(piece, left);
+}

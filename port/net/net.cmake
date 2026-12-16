@@ -38,8 +38,10 @@ add_executable(test_rounds ${REG2NET_NET}/tests/test_rounds.cpp ${REG2NET_NET}/s
 add_executable(test_link_warning ${REG2NET}/client/net/tests/test_link_warning.cpp
     ${REG2NET}/client/net/session/link_warning.cpp)
 add_executable(test_pacing ${REG2NET}/client/net/tests/test_pacing.cpp ${REG2NET}/client/net/session/pacing.cpp)
+add_executable(test_link_state ${REG2NET}/client/net/tests/test_link_state.cpp
+    ${REG2NET}/client/net/session/link_state.cpp)
 target_compile_definitions(test_core PRIVATE NET_TESTDATA="${NET}/testdata")
-set(net_tests test_core test_encoder test_transport test_bot test_rounds test_link_warning test_pacing)
+set(net_tests test_core test_encoder test_transport test_bot test_rounds test_link_warning test_pacing test_link_state)
 foreach(t ${net_tests})
     target_include_directories(${t} PRIVATE ${REG2NET_COMMON_NET_DIRS})
     target_compile_options(${t} PRIVATE ${arch_flags})
