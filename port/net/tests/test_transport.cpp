@@ -36,6 +36,35 @@ bool WaitFor(net::Transport* a, net::Transport* b, net::Transport* on, net::Tran
     return false;
 }
 
+// Polls both until each has its connect, in whichever order they come (or 3 s pass): the client's transport runs on its
+// own thread, so the server's may come first
+bool WaitForConnects(net::Transport* server, net::Transport* client, net::TransportEvent* pServer, net::TransportEvent* pClient)
+{
+    bool serverIn = false, clientIn = false;
+    for (int i = 0; i < 3000 && !(serverIn && clientIn); i++)
+    {
+        net::TransportEvent e;
+        while (server->Poll(e))
+        {
+            if (e.type == net::TransportEvent::kConnect && !serverIn)
+            {
+                *pServer = e;
+                serverIn = true;
+            }
+        }
+        while (client->Poll(e))
+        {
+            if (e.type == net::TransportEvent::kConnect && !clientIn)
+            {
+                *pClient = e;
+                clientIn = true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return serverIn && clientIn;
+}
+
 // Counts what gets through, for the conditioner's losses
 class Counter : public net::Transport
 {
@@ -102,9 +131,8 @@ int main()
     net::Transport* client = net::CreateClientTransport("127.0.0.1", port, &error);
     CHECK(client);
     net::TransportEvent e;
-    CHECK(WaitFor(server, client, client, net::TransportEvent::kConnect, &e) && e.peer == 0);
     net::TransportEvent se;
-    CHECK(WaitFor(server, client, server, net::TransportEvent::kConnect, &se));
+    CHECK(WaitForConnects(server, client, &se, &e) && e.peer == 0);
     const uint32_t clientOnServer = se.peer;
 
     const char hello[] = "hello server";
