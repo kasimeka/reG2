@@ -32,6 +32,10 @@ class BitWriter
         mData.clear();
         mBits = 0;
     }
+    void Reserve(size_t bytes) // storage for this many, so writing that much doesn't allocate
+    {
+        mData.reserve(bytes);
+    }
 
     const std::vector<uint8_t>& Data() const
     {

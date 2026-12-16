@@ -7,9 +7,6 @@
 #include <algorithm>
 #include <stdio.h>
 #include <string.h>
-#include <set>
-#include <unordered_map>
-#include <vector>
 #include "reg2client/hooks.hpp"
 #include "reg2client/rand/owner.hpp"
 #include "reg2client/game.hpp"
@@ -17,10 +14,11 @@ using namespace reg2client;
 
 struct net::engine::ReplicaState
 {
-    std::unordered_map<uint32_t, CarPtr> cars;
-    std::unordered_map<uint32_t, PedPtr> peds;
-    std::unordered_map<uint32_t, int32_t> carIds, pedIds;
-    std::unordered_map<uint32_t, ObjectPtr> objects;
+    CarMap cars;
+    PedMap peds;
+    CarIdMap carIds;
+    PedIdMap pedIds;
+    PickupMapType objects;
 };
 
 namespace
@@ -29,11 +27,12 @@ using namespace net::engine;
 using net::EntityState;
 using net::Snapshot;
 
-std::unordered_map<uint32_t, CarPtr> gCars; // NetId -> this game's car
-std::unordered_map<uint32_t, PedPtr> gPeds;
+CarMap gCars; // NetId -> this game's car
+PedMap gPeds;
 // The game's own id of each mapped car and ped (Car::mCarId, Ped::mId): a pool slot this game freed and handed out again
 // since is another car or ped, and its mapping goes (Prune)
-std::unordered_map<uint32_t, int32_t> gCarIds, gPedIds;
+CarIdMap gCarIds;
+PedIdMap gPedIds;
 void MakeKeys(); // the reverse maps (the random draws' owners)
 const int32_t kAdoptRadius = 4096; // a quarter block: the same car or ped as the server's
 // Free slots below which this game's own cars and peds beyond the reach go (EvictOwn), so that the server's have room
@@ -55,7 +54,7 @@ struct KeptCorpse
     s32 id;
     s32 cycle;
 };
-std::unordered_map<PedPtr, KeptCorpse> gKeptCorpses;
+net::FixedMap<PedPtr, KeptCorpse, kMaxPeds> gKeptCorpses; // a ped's: its slot's next ped replaces it
 const s32 kCorpseWaitTicks = 30;
 
 // A live ped (never a stale key's) kept as a corpse here less than kCorpseWaitTicks ago
@@ -103,17 +102,18 @@ bool RoomForPed()
 }
 
 // What one apply of a snapshot works with
+// What one apply of a snapshot works with. In address order, as the std::sets they were: adopting takes the first fit
 struct Pass
 {
-    std::set<CarPtr> liveCars; // this game's live cars and peds; a mapped one the game removed by itself (a wreck, a death, or a
-    std::set<PedPtr> livePeds; // resimulation since the map was saved) is forgotten
+    net::SortedSet<CarPtr, kMaxCarsHere> liveCars; // this game's live cars and peds; a mapped one the game removed by itself (a wreck, a death, or a
+    net::SortedSet<PedPtr, kMaxPeds> livePeds; // resimulation since the map was saved) is forgotten
     // The players' peds, the cars they sit in and their corpses (Player::Wasted leaves a clone, the aux ped): the
     // players' own (players.cpp), never adopted or removed here
-    std::set<const void*> owned;
-    std::set<const void*> mapped; // owned, or a snapshot entity's
-    std::set<CarPtr> playerIn; // the cars players sit in (not the ones they are getting into: those stay the server's)
-    std::set<CarPtr> referenced; // cars a live ped points to
-    std::set<uint32_t> seen; // the snapshot's cars and peds
+    net::SortedSet<const void*, 4 * net::kMaxPlayers> owned;
+    net::SortedSet<const void*, kMaxCarsHere + kMaxPeds> mapped; // owned, or a snapshot entity's
+    net::SortedSet<CarPtr, net::kMaxPlayers> playerIn; // the cars players sit in (not the ones they are getting into: those stay the server's)
+    net::SortedSet<CarPtr, kMaxCarsHere> referenced; // cars a live ped points to
+    net::SortedSet<uint32_t, net::kMaxSnapshotEntities> seen; // the snapshot's cars and peds
 };
 
 void Gather(Pass& a)
@@ -122,7 +122,7 @@ void Gather(Pass& a)
     {
         a.liveCars.insert(c);
     }
-    std::vector<CarPtr> carriages; // a train's wagons aren't in the pool's list
+    TrainCarList carriages; // a train's wagons aren't in the pool's list
     TrainCars(carriages);
     a.liveCars.insert(carriages.begin(), carriages.end());
     for (CarPtr c = gCar_BC_Pool->mPool.mpPrev; c; c = c->mpNext)
@@ -168,37 +168,40 @@ void Gather(Pass& a)
             a.playerIn.insert(player->mPlayerPed->mCar);
         }
     }
-    a.mapped = a.owned;
+    a.mapped.clear();
+    a.mapped.insert(a.owned.begin(), a.owned.end());
 }
 
 // The maps without what the game removed since
 void Prune(Pass& a)
 {
-    for (auto it = gCars.begin(); it != gCars.end();)
-    {
-        auto id = gCarIds.find(it->first);
-        const bool same = id == gCarIds.end() || id->second == it->second->mCarId;
-        it = same && a.liveCars.count(it->second) && !it->second->IsDespawning() ? (a.mapped.insert(it->second), ++it) : gCars.erase(it);
-    }
-    for (auto it = gPeds.begin(); it != gPeds.end();)
-    {
+    gCars.EraseIf([&](const CarMap::Entry& m) {
+        auto id = gCarIds.find(m.first);
+        const bool same = id == gCarIds.end() || id->second == m.second->mCarId;
+        const bool keep = same && a.liveCars.count(m.second) && !m.second->IsDespawning();
+        if (keep)
+        {
+            a.mapped.insert(m.second);
+        }
+        return !keep;
+    });
+    gPeds.EraseIf([&](const PedMap::Entry& m) {
         // A player's ped is never a snapshot ped's: one mapped before it was reused for a player's (the pool hands the
         // slot out again) would have the server's ped steer the player (out of its car, the car left driverless)
         // (a passenger isn't "active" either, as a driver isn't, but no car re-adopts it: kept while it sits in one)
-        PedPtr p = it->second;
+        PedPtr p = m.second;
         const bool riding = p->mCar && p->mEnterCarAsPassenger;
-        auto id = gPedIds.find(it->first);
+        auto id = gPedIds.find(m.first);
         const bool same = id == gPedIds.end() || id->second == p->mId;
-        it = same && a.livePeds.count(p) && (p->IsActive() || riding) && !a.owned.count(p) ? (a.mapped.insert(p), ++it) : gPeds.erase(it);
-    }
-    for (auto it = gCarIds.begin(); it != gCarIds.end();)
-    {
-        it = gCars.count(it->first) ? ++it : gCarIds.erase(it);
-    }
-    for (auto it = gPedIds.begin(); it != gPedIds.end();)
-    {
-        it = gPeds.count(it->first) ? ++it : gPedIds.erase(it);
-    }
+        const bool keep = same && a.livePeds.count(p) && (p->IsActive() || riding) && !a.owned.count(p);
+        if (keep)
+        {
+            a.mapped.insert(p);
+        }
+        return !keep;
+    });
+    gCarIds.EraseIf([](const CarIdMap::Entry& m) { return !gCars.count(m.first); });
+    gPedIds.EraseIf([](const PedIdMap::Entry& m) { return !gPeds.count(m.first); });
 }
 
 // A car goes, unless a ped points to it (its driver, a passenger, a corpse cloned in it, Player::Wasted): that
@@ -278,7 +281,7 @@ CarPtr MapCar(Pass& a, const EntityState& e)
     if (car && car->mCarInfoIdx != e.f[kCarModel])
     {
         RemoveCar(a, car); // another model under this id: should not happen, ids aren't reused
-        gCars.erase(it);
+        gCars.erase(e.id);
         car = NULL;
     }
     if (car || IsTrainModel(e.f[kCarModel]))
@@ -498,7 +501,7 @@ void ApplyPed(Pass& a, const EntityState& e)
 // here, so before the cars). A carriage mapped under another id before is that id's no longer
 void ApplyTrains(Pass& a, const Snapshot& snap)
 {
-    std::vector<std::pair<uint32_t, CarPtr>> carriages;
+    TrainCarriages carriages;
     for (const EntityState& e : snap.entities)
     {
         if (e.type != kEntityTrain || !ApplyTrain(e, carriages))
@@ -507,10 +510,7 @@ void ApplyTrains(Pass& a, const Snapshot& snap)
         }
         for (const auto& c : carriages)
         {
-            for (auto it = gCars.begin(); it != gCars.end();)
-            {
-                it = it->second == c.second && it->first != c.first ? gCars.erase(it) : ++it;
-            }
+            gCars.EraseIf([&](const CarMap::Entry& m) { return m.second == c.second && m.first != c.first; });
             gCars[c.first] = c.second;
             gCarIds[c.first] = c.second->mCarId;
             a.mapped.insert(c.second);
@@ -522,7 +522,8 @@ void ApplyTrains(Pass& a, const Snapshot& snap)
 // Groups (a gang following its leader) once every ped of the snapshot is here
 void ApplyGroups(const Snapshot& snap)
 {
-    std::vector<std::pair<PedPtr, const EntityState*>> groupPeds;
+    static GroupPeds groupPeds; // static: a few KB
+    groupPeds.clear();
     for (const EntityState& e : snap.entities)
     {
         auto it = e.type == kEntityPed ? gPeds.find(e.id) : gPeds.end();
@@ -541,23 +542,13 @@ void ApplyGroups(const Snapshot& snap)
 void RemoveUnsent(const Pass& a, const Snapshot& snap)
 {
     const ReachArea area(snap, 1.0f);
-    for (auto it = gCars.begin(); it != gCars.end();)
-    {
-        if (a.seen.count(it->first) || !RemoveCar(a, it->second))
+    gCars.EraseIf([&](const CarMap::Entry& m) { return !a.seen.count(m.first) && RemoveCar(a, m.second); });
+    gPeds.EraseIf([&](const PedMap::Entry& m) {
+        if (a.seen.count(m.first))
         {
-            ++it;
-            continue;
+            return false;
         }
-        it = gCars.erase(it);
-    }
-    for (auto it = gPeds.begin(); it != gPeds.end();)
-    {
-        if (a.seen.count(it->first))
-        {
-            ++it;
-            continue;
-        }
-        PedPtr q = it->second;
+        PedPtr q = m.second;
         if (q->mCar && q->mEnterCarAsPassenger)
         {
             // A passenger the server doesn't have: out of its car's list (Deallocate leaves it there), then gone
@@ -566,17 +557,16 @@ void RemoveUnsent(const Pass& a, const Snapshot& snap)
             q->mCar = NULL;
             Free(q);
         }
-        else if (it->second->IsActive())
+        else if (q->IsActive())
         {
-            PedPtr p = it->second;
-            if (p->mCar && p->mCar->mDriver != p && !p->mEnterCarAsPassenger)
+            if (q->mCar && q->mCar->mDriver != q && !q->mEnterCarAsPassenger)
             {
-                p->mCar = NULL; // not that car's driver (any more): Deallocate would clear whoever is (a player)
+                q->mCar = NULL; // not that car's driver (any more): Deallocate would clear whoever is (a player)
             }
-            Free(p);
+            Free(q);
         }
-        it = gPeds.erase(it);
-    }
+        return true;
+    });
     // Beyond it the snapshot says nothing, and one there (a map script's parked car) is adopted when the server's comes
     // in reach (MapCar), or goes when room is short (EvictOwn)
     for (CarPtr c : a.liveCars)
@@ -616,7 +606,8 @@ void EvictOwn(const Pass& a, const Snapshot& snap)
         return;
     }
     const ReachArea area(snap, 1.0f);
-    std::vector<std::pair<float, CarPtr>> ownCars;
+    static net::FixedVector<std::pair<float, CarPtr>, kMaxCarsHere> ownCars; // static: a few KB
+    ownCars.clear();
     for (CarPtr c : a.liveCars)
     {
         if (!a.owned.count(c) && !a.mapped.count(c) && !c->IsDespawning() && !c->IsTrainModel() && area.Beyond(c->mCarSprite))
@@ -624,7 +615,8 @@ void EvictOwn(const Pass& a, const Snapshot& snap)
             ownCars.push_back(std::make_pair(area.DistanceTo(c->mCarSprite), c));
         }
     }
-    std::vector<std::pair<float, PedPtr>> ownPeds;
+    static net::FixedVector<std::pair<float, PedPtr>, kMaxPeds> ownPeds;
+    ownPeds.clear();
     for (PedPtr p : a.livePeds)
     {
         SpritePtr s = CharSprite(p);
@@ -817,11 +809,10 @@ void net::engine::ClearReplicas()
 void net::engine::CorpseKept(PedPtr p)
 {
     const s32 now = gpRng->get_cur_rng();
-    for (auto it = gKeptCorpses.begin(); it != gKeptCorpses.end();)
-    {
-        const s32 age = now - it->second.cycle;
-        it = age < 0 || age >= kCorpseWaitTicks ? gKeptCorpses.erase(it) : ++it;
-    }
+    gKeptCorpses.EraseIf([now](const auto& k) {
+        const s32 age = now - k.second.cycle;
+        return age < 0 || age >= kCorpseWaitTicks;
+    });
     gKeptCorpses[p] = KeptCorpse{p->mId, now};
     gCorpsesKept++;
 }
@@ -830,8 +821,8 @@ void net::engine::CorpseKept(PedPtr p)
 
 namespace
 {
-std::unordered_map<PedPtr, uint32_t> gPedKeys; // a client's: this game's ped -> the server's id, made each tick
-std::unordered_map<CarPtr, uint32_t> gCarKeys;
+net::FixedMap<PedPtr, uint32_t, 2 * kMaxPeds> gPedKeys; // a client's: this game's ped -> the server's id, made each tick
+net::FixedMap<CarPtr, uint32_t, 2 * kMaxCarsHere> gCarKeys;
 // A client's own peds and cars (the server has none of them) own their draws too: the game's stream is the server's
 const uint32_t kOwnPedKey = 0x7C000000, kOwnCarKey = 0x7D000000;
 
@@ -913,12 +904,12 @@ void net::engine::ClearRandOwners()
     InstallShots(false, false);
 }
 
-const std::unordered_map<uint32_t, CarPtr>& net::engine::ReplicaCars()
+const net::engine::CarMap& net::engine::ReplicaCars()
 {
     return gCars;
 }
 
-const std::unordered_map<uint32_t, PedPtr>& net::engine::ReplicaPeds()
+const net::engine::PedMap& net::engine::ReplicaPeds()
 {
     return gPeds;
 }
@@ -942,8 +933,10 @@ namespace
 // The mapped ones still in this game (the maps are pruned only when a snapshot is applied)
 template <class F> void ForLiveReplicas(F f)
 {
-    std::set<CarPtr> cars;
-    std::set<PedPtr> peds;
+    static net::FixedSet<CarPtr, kMaxCars> cars; // static: a few KB
+    static net::FixedSet<PedPtr, kMaxPeds> peds;
+    cars.clear();
+    peds.clear();
     for (CarPtr c = gCar_BC_Pool->mPool.mpPrev; c; c = c->mpNext)
     {
         cars.insert(c);
@@ -969,7 +962,7 @@ template <class F> void ForLiveReplicas(F f)
 }
 } // namespace
 
-void net::engine::ReplicaPositions(std::vector<ReplicaPos>& out)
+void net::engine::ReplicaPositions(ReplicaList& out)
 {
     out.clear();
     ForLiveReplicas([&](uint32_t id, CarPtr car, PedPtr ped) {
@@ -981,7 +974,7 @@ void net::engine::ReplicaPositions(std::vector<ReplicaPos>& out)
 }
 
 // A train isn't blended: its wagons follow its lead only in the lead's own update
-void net::engine::ReplicaPoses(std::vector<Pose>& out)
+void net::engine::ReplicaPoses(PoseList& out)
 {
     ForLiveReplicas([&](uint32_t id, CarPtr car, PedPtr ped) {
         if (SpritePtr s = car ? (car->IsTrainModel() ? NULL : car->mCarSprite) : !ped->mCar ? CharSprite(ped) : NULL)

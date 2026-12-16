@@ -155,7 +155,16 @@ struct Slide
     bool mSlide;
     f64 mStart; // the time of its first frame, -1 before it
 };
-std::vector<Slide> sSlides;
+// The netcode's slides, glides and offsets, each list capped where it is added to: its storage made once at that cap
+template <class T>
+std::vector<T> Reserved(size_t n)
+{
+    std::vector<T> v;
+    v.reserve(n);
+    return v;
+}
+const size_t kMostSlides = 128, kMostGlides = 64, kMostOffsets = 512;
+std::vector<Slide> sSlides = Reserved<Slide>(kMostSlides);
 std::vector<std::pair<f32, f32>> sSlideMeasures;
 
 struct Glide
@@ -165,7 +174,7 @@ struct Glide
     f32 mDx, mDy; // blocks, at its start
     f64 mStart, mSteps; // the time of its first frame, -1 before it
 };
-std::vector<Glide> sGlides;
+std::vector<Glide> sGlides = Reserved<Glide>(kMostGlides);
 
 struct Offset
 {
@@ -196,7 +205,7 @@ bool Settled(const Offset& o)
     return fabsf(o.mDx) < kBlock && fabsf(o.mDy) < kBlock && fabsf(o.mVx) < kBlock && fabsf(o.mVy) < kBlock && fabsf(o.mRot) < kTurn &&
            fabsf(o.mVrot) < kTurn;
 }
-std::vector<Offset> sOffsets;
+std::vector<Offset> sOffsets = Reserved<Offset>(kMostOffsets);
 
 ArrowRef ArrowAt(s32 i)
 {
@@ -687,7 +696,7 @@ void SetOffset(Sprite* pSprite, f32 dx, f32 dy, s32 rot, f32 ease)
             return;
         }
     }
-    if ((dx || dy || rot) && sOffsets.size() < 512)
+    if ((dx || dy || rot) && sOffsets.size() < kMostOffsets)
     {
         sOffsets.push_back(Offset{pSprite, pSprite->mInstanceId, dx, dy, 0, 0, static_cast<f32>(rot), 0, 0, 0, 0, ease});
     }
@@ -731,7 +740,7 @@ void GlideFrom(Sprite* pSprite, f32 dx, f32 dy, f64 steps)
             return;
         }
     }
-    if (sGlides.size() < 64)
+    if (sGlides.size() < kMostGlides)
     {
         Glide g = {pSprite, pSprite->mInstanceId, dx, dy, -1.0, steps};
         sGlides.push_back(g);
@@ -756,7 +765,7 @@ bool GlideOffset(const Sprite* pSprite, f32* pDx, f32* pDy)
 
 void SlideFrom(Sprite* pSprite, const Sprite* pFrom, f32 muzzle, bool slide)
 {
-    if (pSprite && pFrom && sSlides.size() < 128)
+    if (pSprite && pFrom && sSlides.size() < kMostSlides)
     {
         Slide s = {pSprite, pFrom, pSprite->mInstanceId, pFrom->mInstanceId, muzzle, slide, -1.0};
         sSlides.push_back(s);

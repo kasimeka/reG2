@@ -1,0 +1,20 @@
+--- a/common/net/engine/dev/comfort.cpp
++++ b/common/net/engine/dev/comfort.cpp
+@@ -528,7 +528,7 @@
+     }
+     gLives.EndFrame("C", tick);
+     CarPtr myCar = me && me->mCar && me->mCar->mDriver == me ? me->mCar : NULL;
+-    std::vector<Pose> poses;
++    PoseList poses;
+     Poses(poses);
+     for (Pose& p : poses)
+     {
+@@ -626,7 +626,7 @@
+     }
+ }
+ 
+-void net::engine::ComfortCarTurns(const std::vector<CarPtr>& cars, const std::vector<int>& order)
++void net::engine::ComfortCarTurns(std::span<const CarPtr> cars, std::span<const int> order)
+ {
+     if (!ComfortOn() || gSlot < 0)
+     {

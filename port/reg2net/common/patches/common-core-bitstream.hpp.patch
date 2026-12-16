@@ -1,0 +1,13 @@
+--- a/common/net/core/bitstream.hpp
++++ b/common/net/core/bitstream.hpp
+@@ -32,6 +32,10 @@
+         mData.clear();
+         mBits = 0;
+     }
++    void Reserve(size_t bytes) // storage for this many, so writing that much doesn't allocate
++    {
++        mData.reserve(bytes);
++    }
+ 
+     const std::vector<uint8_t>& Data() const
+     {

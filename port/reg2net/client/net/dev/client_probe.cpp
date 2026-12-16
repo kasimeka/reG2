@@ -12,7 +12,7 @@ void net::ClientProbe::Start()
     mJerk.PrintJumps(Env().jerkLog >= 2);
 }
 
-void net::ClientProbe::Frame(uint32_t frame, const std::vector<uint32_t>& remote)
+void net::ClientProbe::Frame(uint32_t frame, const PerPlayer<uint32_t>& remote)
 {
     engine::DebugSetFrame(frame);
     engine::DebugSoundChannels(frame);
@@ -167,7 +167,8 @@ void net::ClientProbe::Jerk(uint32_t frame, int slot, bool synced, const Snapsho
     {
         return;
     }
-    std::vector<engine::Pose> all, shown;
+    engine::PoseList all;
+    std::vector<engine::Pose> shown;
     engine::Poses(all);
     float lx = 0, ly = 0;
     engine::PlayerPosition(slot, &lx, &ly);

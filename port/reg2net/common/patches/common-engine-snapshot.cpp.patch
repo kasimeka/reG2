@@ -1,0 +1,53 @@
+--- a/common/net/engine/snapshot.cpp
++++ b/common/net/engine/snapshot.cpp
+@@ -250,7 +250,7 @@
+     return (MenuChoice)PortPauseMenu::TakeNetworkChoice();
+ }
+ 
+-void net::engine::OfferMenu(int ready, const std::string& vote)
++void net::engine::OfferMenu(int ready, const char* vote)
+ {
+     if (!PortPauseMenu::IsOpen())
+     {
+@@ -258,12 +258,12 @@
+     }
+     static wchar_t sVote[64];
+     size_t c = 0;
+-    for (; c < vote.size() && c < GTA2_COUNTOF(sVote) - 1; c++)
++    for (; vote[c] && c < GTA2_COUNTOF(sVote) - 1; c++)
+     {
+         sVote[c] = (wchar_t)(unsigned char)toupper((unsigned char)vote[c]);
+     }
+     sVote[c] = 0;
+-    PortMenu::OfferNetwork(ready, vote.empty() ? NULL : sVote);
++    PortMenu::OfferNetwork(ready, !vote[0] ? NULL : sVote);
+ }
+ 
+ bool port_PadMode(); // compat/src/pad.cpp
+@@ -407,7 +407,7 @@
+     const s16 zoneTurn = ZoneTurn(); // the server's: a player put in the game here takes a restart zone in its turn
+     ApplySlots(snap);
+     ZoneTurn() = zoneTurn;
+-    std::vector<const EntityState*> settle;
++    net::FixedVector<const EntityState*, net::kMaxPlayers> settle;
+     NoteSeats(snap);
+     for (const EntityState& e : snap.entities)
+     {
+@@ -428,7 +428,7 @@
+ 
+ // --- A client's view ---
+ 
+-void net::engine::Poses(std::vector<Pose>& out)
++void net::engine::Poses(PoseList& out)
+ {
+     out.clear();
+     for (int i = 0; i < PlayerCount(); i++)
+@@ -462,7 +462,7 @@
+     s16 mId;
+     int32_t mX, mY;
+ };
+-std::vector<ShownDead> gShownDead;
++net::FixedVector<ShownDead, net::engine::kMaxPeds> gShownDead; // peds' sprites
+ int32_t gShownPlayer[MAX_PLAYERS][2];
+ bool gShownAlive[MAX_PLAYERS];
+ // A corpse the reconcile moved glides there this many ticks; further than kGlideFar it jumps

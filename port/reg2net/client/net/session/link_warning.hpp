@@ -2,7 +2,6 @@
 // snapshots late or lost, the ping far above its usual, a catch-up or jump. Plain data in, a level out, so it is tested on
 // its own (port/net/tests/test_link_warning.cpp).
 #pragma once
-#include <deque>
 #include <stdint.h>
 
 namespace net
@@ -37,7 +36,11 @@ class LinkWarning
         long long ms;
         uint32_t lost; // ticks skipped before this one
     };
-    std::deque<Arrival> mArrivals; // the last kWindowMs'
+    // The last kWindowMs', oldest first, in a ring: a snapshot per tick at most, kMaxArrivals far more than a second's
+    // (a stall's backlog that comes at once too). Full, the oldest goes
+    static const int kMaxArrivals = 512;
+    Arrival mArrivals[kMaxArrivals];
+    int mFirst = 0, mCount = 0;
     uint32_t mLastTick = 0;
     long long mLastSnapshotMs = 0;
     long long mCatchUpMs = -1; // the last OnCatchUp's, until Update weighs it

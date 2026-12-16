@@ -141,6 +141,7 @@ void WriteReject(BitWriter& w, const Reject& m);
 bool ReadReject(BitReader& r, Reject& m);
 // A line of text: a player's command (kMsgCommand) or a notice to show (kMsgNotice), at most 120 characters
 void WriteText(BitWriter& w, MsgType type, const std::string& text);
+void WriteText(BitWriter& w, MsgType type, const char* text); // the same, without a std::string
 bool ReadText(BitReader& r, std::string& text);
 // Every slot's ping in ms (kMsgPings): the one its client measures and reports in its kMsgPing
 const uint16_t kPingNone = 0xFFFF; // no player, or no ping known yet
@@ -191,6 +192,8 @@ const int kMaxParts = 8;
 const size_t kPartHeader = 8; // the most a part's header takes, in bytes
 void WriteSnapshotParts(const std::vector<uint8_t>& message, uint32_t tick, std::vector<std::vector<uint8_t>>& parts);
 bool ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCount, std::vector<uint8_t>& piece);
+// The same into <piece>, <capacity> bytes: false, as for a malformed part, if the piece is bigger
+bool ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCount, uint8_t* piece, size_t capacity, size_t* pSize);
 void WriteSnapshotHeader(BitWriter& w, const SnapshotHeader& h); // then the delta (snapshot.hpp)
 bool ReadSnapshotHeader(BitReader& r, SnapshotHeader& h);
 } // namespace net

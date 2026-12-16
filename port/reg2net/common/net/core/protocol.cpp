@@ -249,6 +249,14 @@ void net::WriteText(BitWriter& w, MsgType type, const std::string& text)
     WriteString(w, text.size() > 120 ? text.substr(0, 120) : text);
 }
 
+void net::WriteText(BitWriter& w, MsgType type, const char* text)
+{
+    const size_t n = strnlen(text, 120);
+    w.Bits(type, 8);
+    w.VarU((uint32_t)n);
+    w.Bytes(text, n);
+}
+
 bool net::ReadText(BitReader& r, std::string& text)
 {
     return ReadString(r, text) && text.size() <= 120 && !r.Overflow();
@@ -473,4 +481,19 @@ bool net::ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCou
     const size_t left = r.BitsLeft() / 8;
     piece.resize(left);
     return left > 0 && r.Bytes(piece.data(), left);
+}
+
+bool net::ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCount, uint8_t* piece, size_t capacity, size_t* pSize)
+{
+    *pTick = r.VarU();
+    *pIndex = (int)r.Bits(3);
+    *pCount = (int)r.Bits(3) + 1;
+    if (r.Overflow() || *pIndex >= *pCount)
+    {
+        return false;
+    }
+    // The rest, byte-aligned
+    const size_t left = r.BitsLeft() / 8;
+    *pSize = left;
+    return left > 0 && left <= capacity && r.Bytes(piece, left);
 }

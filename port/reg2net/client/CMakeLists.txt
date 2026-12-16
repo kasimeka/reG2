@@ -24,10 +24,14 @@ target_include_directories(reg2client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 target_link_libraries(reg2client PUBLIC reg2net_common)
 target_compile_options(reg2client PRIVATE -fwrapv -ftrivial-auto-var-init=zero -fno-delete-null-pointer-checks
     -Wno-everything)
+option(REG2CLIENT_ALLOC_CHECK "Count and log the client's heap allocations in its steady state (net/dev/alloc_check.hpp)" OFF)
+if(REG2CLIENT_ALLOC_CHECK)
+    target_compile_definitions(reg2client PRIVATE REG2CLIENT_ALLOC_CHECK)
+endif()
 
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
-    foreach(t pacing link_warning)
+    foreach(t pacing link_warning link_state)
         add_executable(test_${t} ${NET}/tests/test_${t}.cpp)
         target_link_libraries(test_${t} PRIVATE reg2client)
         target_include_directories(test_${t} PRIVATE ${NET} ${REG2NET_COMMON_NET_DIRS})

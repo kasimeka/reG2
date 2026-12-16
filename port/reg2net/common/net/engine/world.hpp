@@ -20,6 +20,7 @@ struct Block
 // carried out, the particles' random stream and the sound entries' pool; the globals that registered after the first
 // call last. Pointees can change (a new map), so ask again after loading.
 std::vector<Block> WorldBlocks();
+void WorldBlocks(std::vector<Block>& out); // the same into <out>, its storage kept: as many as the last time need no more
 size_t RegisteredGlobals(); // so far: the set is taken again when one more registered (WorldBlocks)
 extern const Block* gCopyingBlock; // the one SaveWorld or RestoreWorld is copying, for the crash report
 

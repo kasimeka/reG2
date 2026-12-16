@@ -1,53 +1,419 @@
 --- a/common/net/engine/overlay.cpp
 +++ b/common/net/engine/overlay.cpp
-@@ -98,6 +98,50 @@
- void net::engine::SetNetWarning(int level)
+@@ -5,43 +5,40 @@
+ #include <algorithm>
+ #include <ctype.h>
+ #include <chrono>
+-#include <string>
+-#include <vector>
+ #include "reg2client/game.hpp"
+ using namespace reg2client;
+ 
+ namespace
  {
-     gWarning = level;
++const size_t kLine = net::engine::OverlayLine::capacity(); // a line's characters and its end
++typedef wchar_t WideLine[kLine];
++
+ // The corner holds the round's line, GTA2_NET_STATS's and the ping's
+ wchar_t gStatusCorner[256], gStatusCentre[64];
+ wchar_t gBanner[64];
+ int gWarning; // SetNetWarning's level
+-} // namespace
+ 
+-namespace
++void Widen(const char* text, wchar_t* out, size_t size)
+ {
+-void Widen(const std::string& text, wchar_t* out, size_t size)
+-{
+     size_t n = 0;
+-    for (; n < text.size() && n + 1 < size; n++)
++    for (; text[n] && n + 1 < size; n++)
+     {
+         out[n] = (wchar_t)(unsigned char)text[n];
+     }
+     out[n] = 0;
+ }
+-} // namespace
+ 
+-namespace
+-{
+ wchar_t gAnnouncement[128];
+ long long gAnnouncementUntilMs;
+-std::vector<std::vector<wchar_t>> gPanel; // SetNetPanel's lines, widened
++WideLine gPanel[net::engine::PanelLines::capacity()]; // SetNetPanel's lines, widened
++size_t gPanelCount;
+ struct ChatLine
+ {
+-    std::vector<wchar_t> text;
++    WideLine text;
+     long long untilMs;
+ };
+-std::vector<ChatLine> gChatLines; // AddChatLine's, the oldest first
++ChatLine gChatLines[net::engine::kChatLines]; // AddChatLine's, the oldest first
++size_t gChatCount;
+ long long NowMs()
+ {
+     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+@@ -56,40 +53,37 @@
+     gAnnouncementUntilMs = NowMs() + 4000;
+ }
+ 
+-void net::engine::AddChatLine(const std::string& line)
++void net::engine::AddChatLine(const char* line)
+ {
+-    const size_t kKept = 5;
+-    if (gChatLines.size() == kKept)
++    if (gChatCount == kChatLines)
+     {
+-        gChatLines.erase(gChatLines.begin());
++        std::copy(gChatLines + 1, gChatLines + kChatLines, gChatLines);
++        gChatCount--;
+     }
+-    ChatLine chat{std::vector<wchar_t>(line.size() + 1, 0), NowMs() + 10000};
+-    Widen(line, chat.text.data(), chat.text.size());
+-    gChatLines.push_back(chat);
++    ChatLine& chat = gChatLines[gChatCount++];
++    Widen(line, chat.text, kLine);
++    chat.untilMs = NowMs() + 10000;
+ }
+ 
+-void net::engine::SetNetPanel(const std::vector<std::string>& lines)
++void net::engine::SetNetPanel(const PanelLines& lines)
+ {
+-    gPanel.resize(lines.size());
++    gPanelCount = lines.size();
+     for (size_t i = 0; i < lines.size(); i++)
+     {
+-        gPanel[i].assign(lines[i].size() + 1, 0);
+-        Widen(lines[i], gPanel[i].data(), gPanel[i].size());
++        Widen(lines[i].c_str(), gPanel[i], kLine);
+     }
+ }
+ 
+-void net::engine::SetNetBanner(const std::string& text)
++void net::engine::SetNetBanner(const char* text)
+ {
+-    // The message font has capitals only
+-    std::string upper(text);
+-    for (char& c : upper)
++    Widen(text, gBanner, sizeof(gBanner) / sizeof(gBanner[0]));
++    for (wchar_t& c : gBanner)
+     {
+-        c = (char)toupper((unsigned char)c);
++        c = (wchar_t)toupper(c & 0xFF); // the message font has capitals only
+     }
+-    Widen(upper, gBanner, sizeof(gBanner) / sizeof(gBanner[0]));
+ }
+ 
+-void net::engine::SetNetStatus(const std::string& corner, const std::string& centre)
++void net::engine::SetNetStatus(const char* corner, const char* centre)
+ {
+     Widen(corner, gStatusCorner, sizeof(gStatusCorner) / sizeof(gStatusCorner[0]));
+     Widen(centre, gStatusCentre, sizeof(gStatusCentre) / sizeof(gStatusCentre[0]));
+@@ -102,6 +96,64 @@
+ 
+ namespace
+ {
++// reg2client: back from the widened text, which was widened from ASCII, up to <end> (or its 0)
++void Narrow(const wchar_t* text, const wchar_t* end, net::engine::OverlayLine& out)
++{
++    char line[kLine];
++    size_t n = 0;
++    for (; text < end && *text && n + 1 < kLine; text++)
++    {
++        line[n++] = (char)(*text & 0xFF);
++    }
++    line[n] = 0;
++    out.Set(line);
 +}
 +
-+namespace
++void Narrow(const wchar_t* text, net::engine::OverlayLine& out)
 +{
-+// reg2client: back from the widened text, which was widened from ASCII
-+std::string Narrow(const wchar_t* text)
-+{
-+    std::string out;
-+    for (; *text; text++)
-+    {
-+        out += (char)(*text & 0xFF);
-+    }
-+    return out;
++    Narrow(text, text + kLine, out);
 +}
 +} // namespace
 +
 +void net::engine::ReadOverlay(OverlayText& out)
 +{
 +    out.corner.clear();
-+    const std::string corner = Narrow(gStatusCorner);
-+    for (size_t start = 0; start < corner.size();)
++    for (const wchar_t* start = gStatusCorner; *start && !out.corner.full();)
 +    {
-+        const size_t end = std::min(corner.find('\n', start), corner.size());
-+        out.corner.push_back(corner.substr(start, end - start));
-+        start = end + 1;
++        const wchar_t* end = start;
++        while (*end && *end != '\n')
++        {
++            end++;
++        }
++        Narrow(start, end, out.corner.emplace_back());
++        start = *end ? end + 1 : end;
 +    }
 +    out.panel.clear();
-+    for (const std::vector<wchar_t>& line : gPanel)
++    for (size_t i = 0; i < gPanelCount; i++)
 +    {
-+        out.panel.push_back(Narrow(line.data()));
++        Narrow(gPanel[i], out.panel.emplace_back());
 +    }
 +    out.chat.clear();
 +    const long long nowMs = NowMs();
-+    for (const ChatLine& line : gChatLines)
++    for (size_t i = 0; i < gChatCount; i++)
 +    {
-+        if (line.untilMs > nowMs)
++        if (gChatLines[i].untilMs > nowMs)
 +        {
-+            out.chat.push_back(Narrow(line.text.data()));
++            Narrow(gChatLines[i].text, out.chat.emplace_back());
 +        }
 +    }
-+    out.centre = Narrow(gStatusCentre);
-+    out.banner = Narrow(gBanner);
-+    out.announcement = gAnnouncement[0] && nowMs < gAnnouncementUntilMs && !MenuOpen() ? Narrow(gAnnouncement) : std::string();
++    Narrow(gStatusCentre, out.centre);
++    Narrow(gBanner, out.banner);
++    out.announcement.Clear();
++    if (gAnnouncement[0] && nowMs < gAnnouncementUntilMs && !MenuOpen())
++    {
++        Narrow(gAnnouncement, out.announcement);
++    }
 +    out.warning = gWarning;
++}
++
++namespace
++{
+ // The bad connection icon on the line at <y>, right-aligned to <right>: the game's lightning bolt (a power-up's) and a
+ // word in the text font, "LAG" yellow, "NO SIGNAL" red and blinking
+ void DrawWarning(s32 right, s32 y)
+@@ -128,66 +180,89 @@
+ // traits assume a 4-byte wchar_t (the port has -fshort-wchar)
+ s32 DrawCentredWrapped(const wchar_t* text, s32 w, s32 y, s32 lineHeight)
+ {
+-    std::vector<wchar_t> line(1, 0); // 0-terminated
++    wchar_t line[256] = {}; // 0-terminated; a word that doesn't fit is cut
++    size_t length = 0;
+     size_t lineEnd = 0; // the last fitting word's end
+     for (const wchar_t* c = text;; c++)
+     {
+         if (*c == ' ' || !*c)
+         {
+-            if (FrontendView::GetMaxTextWidth(line.data(), gStyleTextFont) > w - 32 && lineEnd)
++            if (FrontendView::GetMaxTextWidth(line, gStyleTextFont) > w - 32 && lineEnd)
+             {
+                 // over: draw up to the last word that fitted, start again after it
+-                std::vector<wchar_t> rest(line.begin() + lineEnd + 1, line.end());
+-                line.resize(lineEnd);
+-                line.push_back(0);
+-                DrawStringScaled(line.data(), (w - FrontendView::GetMaxTextWidth(line.data(), gStyleTextFont)) / 2, y, gStyleTextFont);
++                line[lineEnd] = 0;
++                DrawStringScaled(line, (w - FrontendView::GetMaxTextWidth(line, gStyleTextFont)) / 2, y, gStyleTextFont);
+                 y += lineHeight;
+-                line = rest;
++                const size_t rest = length - lineEnd - 1;
++                std::copy(line + lineEnd + 1, line + length, line);
++                length = rest;
++                line[length] = 0;
+             }
+-            lineEnd = line.size() - 1;
++            lineEnd = length;
+             if (!*c)
+             {
+                 break;
+             }
+         }
+-        line.insert(line.end() - 1, *c);
++        if (length + 1 < sizeof(line) / sizeof(line[0]))
++        {
++            line[length++] = *c;
++            line[length] = 0;
++        }
+     }
+     if (line[0])
+     {
+-        DrawStringScaled(line.data(), (w - FrontendView::GetMaxTextWidth(line.data(), gStyleTextFont)) / 2, y, gStyleTextFont);
++        DrawStringScaled(line, (w - FrontendView::GetMaxTextWidth(line, gStyleTextFont)) / 2, y, gStyleTextFont);
+         y += lineHeight;
+     }
+     return y;
+ }
+-bool IsTableRow(const std::vector<wchar_t>& line)
++bool IsTableRow(const wchar_t* line)
+ {
+-    return std::find(line.begin(), line.end(), (wchar_t)'\t') != line.end();
++    for (; *line; line++)
++    {
++        if (*line == (wchar_t)'\t')
++        {
++            return true;
++        }
++    }
++    return false;
  }
  
- namespace
+-// A row's cells, split at its tabs (each 0-terminated)
+-std::vector<std::vector<wchar_t>> Cells(const std::vector<wchar_t>& line)
++// A table's cells: its rows up to the panel's, its columns up to kColumns (more are left out)
++const size_t kColumns = 8;
++struct Row
+ {
+-    std::vector<std::vector<wchar_t>> cells(1);
+-    for (wchar_t c : line)
++    WideLine cells[kColumns]; // each 0-terminated
++    size_t count;
++};
++
++// A row's cells, split at its tabs
++void Cells(const wchar_t* line, Row& row)
++{
++    row.count = 1;
++    size_t n = 0;
++    for (;; line++)
+     {
+-        if (c == (wchar_t)'\t' || !c)
++        wchar_t* cell = row.cells[row.count - 1];
++        if (*line == (wchar_t)'\t' || !*line)
+         {
+-            cells.back().push_back(0);
+-            if (!c)
++            cell[n] = 0;
++            if (!*line || row.count == kColumns)
+             {
+                 break;
+             }
+-            cells.emplace_back();
++            row.count++;
++            n = 0;
+         }
+-        else
++        else if (n + 1 < kLine)
+         {
+-            cells.back().push_back(c);
++            cell[n++] = *line;
+         }
+     }
+-    return cells;
+ }
+ 
+-bool Numeric(const std::vector<wchar_t>& cell)
++bool Numeric(const wchar_t* cell)
+ {
+     return cell[0] == (wchar_t)'-' ? !cell[1] : cell[0] >= (wchar_t)'0' && cell[0] <= (wchar_t)'9';
+ }
+@@ -198,41 +273,41 @@
+ s32 DrawTable(size_t first, size_t end, s32 w, s32 y, s32 lineHeight)
+ {
+     const s32 kGap = 24;
+-    std::vector<std::vector<std::vector<wchar_t>>> rows;
+-    std::vector<s32> widths;
+-    for (size_t i = first; i < end; i++)
++    static Row rows[net::engine::PanelLines::capacity()];
++    const size_t count = end - first;
++    s32 widths[kColumns] = {};
++    size_t columns = 0;
++    for (size_t r = 0; r < count; r++)
+     {
+-        rows.push_back(Cells(gPanel[i]));
+-        for (size_t c = 0; c < rows.back().size(); c++)
++        Cells(gPanel[first + r], rows[r]);
++        for (size_t c = 0; c < rows[r].count; c++)
+         {
+-            const s32 cw = FrontendView::GetMaxTextWidth(rows.back()[c].data(), gStyleTextFont);
+-            if (c >= widths.size())
+-            {
+-                widths.push_back(0);
+-            }
++            const s32 cw = FrontendView::GetMaxTextWidth(rows[r].cells[c], gStyleTextFont);
+             widths[c] = cw > widths[c] ? cw : widths[c];
+         }
++        columns = rows[r].count > columns ? rows[r].count : columns;
+     }
+-    std::vector<bool> right(widths.size(), true); // every cell under the first row numeric (or empty)
+-    for (size_t r = 1; r < rows.size(); r++)
++    bool right[kColumns]; // every cell under the first row numeric (or empty)
++    std::fill(right, right + kColumns, true);
++    for (size_t r = 1; r < count; r++)
+     {
+-        for (size_t c = 0; c < rows[r].size(); c++)
++        for (size_t c = 0; c < rows[r].count; c++)
+         {
+-            right[c] = right[c] && (!rows[r][c][0] || Numeric(rows[r][c]));
++            right[c] = right[c] && (!rows[r].cells[c][0] || Numeric(rows[r].cells[c]));
+         }
+     }
+     s32 total = 0;
+-    for (size_t c = 0; c < widths.size(); c++)
++    for (size_t c = 0; c < columns; c++)
+     {
+         total += widths[c] + (c && widths[c] ? kGap : 0);
+     }
+-    for (auto& row : rows)
++    for (size_t r = 0; r < count; r++)
+     {
+         s32 x = (w - total) / 2;
+-        for (size_t c = 0; c < row.size(); c++)
++        for (size_t c = 0; c < rows[r].count; c++)
+         {
+-            const s32 cw = FrontendView::GetMaxTextWidth(row[c].data(), gStyleTextFont);
+-            DrawStringScaled(row[c].data(), right[c] ? x + widths[c] - cw : x, y, gStyleTextFont);
++            const s32 cw = FrontendView::GetMaxTextWidth(rows[r].cells[c], gStyleTextFont);
++            DrawStringScaled(rows[r].cells[c], right[c] ? x + widths[c] - cw : x, y, gStyleTextFont);
+             x += widths[c] + (widths[c] ? kGap : 0);
+         }
+         y += lineHeight;
+@@ -264,51 +339,52 @@
+         {
+             start--;
+         }
+-        std::vector<wchar_t> line(start, end);
+-        line.push_back(0);
+-        DrawStringScaled(line.data(), w - 8 - FrontendView::GetMaxTextWidth(line.data(), gStyleTextFont), cornerY, gStyleTextFont);
++        wchar_t line[sizeof(gStatusCorner) / sizeof(gStatusCorner[0])];
++        std::copy(start, end, line);
++        line[end - start] = 0;
++        DrawStringScaled(line, w - 8 - FrontendView::GetMaxTextWidth(line, gStyleTextFont), cornerY, gStyleTextFont);
+         end = start > gStatusCorner ? start - 1 : start;
+     }
+     DrawWarning(w - 8, cornerY - 4);
+     // The chat lines sent, left-aligned above the lines being typed (the game's, at the bottom: Hud_ChatInput)
+     const long long nowMs = NowMs();
+-    gChatLines.erase(std::remove_if(gChatLines.begin(), gChatLines.end(), [nowMs](const ChatLine& c) { return c.untilMs <= nowMs; }),
+-                     gChatLines.end());
++    gChatCount = (size_t)(std::remove_if(gChatLines, gChatLines + gChatCount, [nowMs](const ChatLine& c) { return c.untilMs <= nowMs; }) -
++                          gChatLines);
+     const s32 chatLine = GetLineSpacingFromFontType(gStyleTextFont);
+     s32 chatY = h - chatLine;
+     for (PlayerPtr p = gGame_0x40 ? gGame_0x40->IterateFirstPlayer() : NULL; p; p = gGame_0x40->IterateNextPlayer())
+     {
+         chatY -= p->mIsChatting ? chatLine : 0;
+     }
+-    for (size_t i = gChatLines.size(); i-- > 0; chatY -= chatLine)
++    for (size_t i = gChatCount; i-- > 0; chatY -= chatLine)
+     {
+-        DrawStringScaled(gChatLines[i].text.data(), 8, chatY, gStyleTextFont);
++        DrawStringScaled(gChatLines[i].text, 8, chatY, gStyleTextFont);
+     }
+     // The scoreboard instead of the panel, the announcement and the banner, which it would cover
+     const bool board = DrawScoreboard();
+     // The panel near the top (the HUD's score and wanted level are above it), the announcement under it
+-    const s32 kLine = 16;
++    const s32 kLineHeight = 16;
+     s32 panelY = 56;
+-    for (size_t i = 0; i < gPanel.size() && !board;)
++    for (size_t i = 0; i < gPanelCount && !board;)
+     {
+         if (IsTableRow(gPanel[i]))
+         {
+             size_t end = i;
+-            while (end < gPanel.size() && IsTableRow(gPanel[end]))
++            while (end < gPanelCount && IsTableRow(gPanel[end]))
+             {
+                 end++;
+             }
+-            panelY = DrawTable(i, end, w, panelY, kLine);
++            panelY = DrawTable(i, end, w, panelY, kLineHeight);
+             i = end;
+             continue;
+         }
+-        panelY = gPanel[i][0] ? DrawCentredWrapped(gPanel[i].data(), w, panelY, kLine) : panelY + kLine;
++        panelY = gPanel[i][0] ? DrawCentredWrapped(gPanel[i], w, panelY, kLineHeight) : panelY + kLineHeight;
+         i++;
+     }
+     if (gAnnouncement[0] && NowMs() < gAnnouncementUntilMs && !MenuOpen() && !board) // the pause menu would hide it
+     {
+-        const s32 ay = gPanel.empty() ? h / 4 : (panelY + 8 > h / 4 ? panelY + 8 : h / 4);
+-        DrawCentredWrapped(gAnnouncement, w, ay, kLine);
++        const s32 ay = !gPanelCount ? h / 4 : (panelY + 8 > h / 4 ? panelY + 8 : h / 4);
++        DrawCentredWrapped(gAnnouncement, w, ay, kLineHeight);
+     }
+     if (gBanner[0] && !board)
+     {

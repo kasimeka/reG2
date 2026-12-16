@@ -111,6 +111,13 @@ size_t net::engine::RegisteredGlobals()
 std::vector<net::engine::Block> net::engine::WorldBlocks()
 {
     std::vector<Block> blocks;
+    WorldBlocks(blocks);
+    return blocks;
+}
+
+void net::engine::WorldBlocks(std::vector<Block>& blocks)
+{
+    blocks.clear();
     // A function's static registers when the function first runs (port/src/port_globals.hpp): those registered after the
     // first set was taken go last, so a world saved before one came is the start of the set after it (RestoreWorld)
     static const size_t sEarly = RegisteredGlobals();
@@ -160,7 +167,6 @@ std::vector<net::engine::Block> net::engine::WorldBlocks()
     SoundPool_Memory(&sound.addr, &sound.size);
     blocks.push_back(sound);
     AddGlobals(blocks, sEarly, RegisteredGlobals());
-    return blocks;
 }
 
 const net::engine::Block* net::engine::gCopyingBlock;

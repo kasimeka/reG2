@@ -5,17 +5,18 @@
 // its own: one it collected in a prediction comes back while the server still has it).
 #include "internal.hpp"
 #include "dev/dev.hpp"
-#include <set>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unordered_map>
 #include "reg2client/game.hpp"
 using namespace reg2client;
 
 namespace
 {
-std::unordered_map<uint32_t, ObjectPtr> gObjects; // NetId -> this game's pickup
+net::engine::PickupMapType gObjects; // NetId -> this game's pickup
+const int kMaxObjects = 3825; // the game's object pool (Pool_Object_3825)
+// This game's objects, in address order (as the std::set they were: adopting takes the first fit)
+typedef net::SortedSet<ObjectPtr, kMaxObjects> Objects;
 
 // A pickup, or a police roadblock's barrier: the police are the server's (Police_38's roadblocks make them), so a
 // client has none of its own. And the car weapons' mines and oil, which lie for good: a client that came later, or that
@@ -40,17 +41,15 @@ template <typename F> void ForEachObject(F f)
     }
 }
 
-std::set<ObjectPtr> LivePickups()
+void LivePickups(Objects& out)
 {
-    std::set<ObjectPtr> out;
-    ForEachObject([&](ObjectPtr o) { out.insert(o); });
-    return out;
+    out.Fill([](auto add) { ForEachObject([&](ObjectPtr o) { add(o); }); });
 }
 
 const int32_t kSamePlace = 16384; // within a block: the same pickup as the server's
 } // namespace
 
-std::unordered_map<uint32_t, ObjectPtr>& net::engine::PickupMap()
+net::engine::PickupMapType& net::engine::PickupMap()
 {
     return gObjects;
 }
@@ -76,25 +75,33 @@ int net::engine::gPickupsMade, net::engine::gPickupsRemoved;
 
 void net::engine::ApplyPickups(const Snapshot& snap)
 {
-    std::set<ObjectPtr> live = LivePickups();
-    std::set<ObjectPtr> mapped;
-    for (auto it = gObjects.begin(); it != gObjects.end();)
-    {
+    // Static: tens of KB
+    static Objects live, mapped, remade, gone; // remade: deallocated here, not adopted or removed again
+    static net::SortedSet<uint32_t, net::kMaxSnapshotEntities> seen;
+    LivePickups(live);
+    mapped.clear();
+    remade.clear();
+    gone.clear();
+    seen.clear();
+    gObjects.EraseIf([&](const net::engine::PickupMapType::Entry& m) {
         // Gone, or its pool slot another object's now
-        if (!live.count(it->second) && Debug().pickupLog)
+        if (!live.count(m.second) && Debug().pickupLog)
         {
             static int sDropped;
-            ObjectPtr o = it->second;
+            ObjectPtr o = m.second;
             if (sDropped++ < 20)
             {
-                printf("net: pickup %u dropped: sprite %p definition %p removal %d model %d pool state %d\n", it->first, (void*)o->mSprite,
+                printf("net: pickup %u dropped: sprite %p definition %p removal %d model %d pool state %d\n", m.first, (void*)o->mSprite,
                        (void*)o->mDefinition, (int)o->mRemovalState, (int)o->mModel, (int)o->mPoolListState);
             }
         }
-        it = live.count(it->second) ? (mapped.insert(it->second), ++it) : gObjects.erase(it);
-    }
-    std::set<uint32_t> seen;
-    std::set<ObjectPtr> remade; // deallocated here: not adopted or removed again
+        if (live.count(m.second))
+        {
+            mapped.insert(m.second);
+            return false;
+        }
+        return true;
+    });
     for (size_t k = 0; k < snap.entities.size(); k++)
     {
         const EntityState& e = snap.entities[k];
@@ -165,28 +172,22 @@ void net::engine::ApplyPickups(const Snapshot& snap)
     // Not in the snapshot: collected on the server, or out of the area. Only well inside it (2 blocks from its edge) is it
     // gone; nearer the edge it stays (in and out of the area as we move, it was made again and again)
     const ReachArea area(snap, 2.0f);
-    std::set<ObjectPtr> gone;
-    for (auto it = gObjects.begin(); it != gObjects.end();)
-    {
-        SpritePtr sp = it->second->mSprite;
-        if (!seen.count(it->first) && area.Inside(sp))
+    gObjects.EraseIf([&](const net::engine::PickupMapType::Entry& m) {
+        SpritePtr sp = m.second->mSprite;
+        if (seen.count(m.first) || !area.Inside(sp))
         {
-            if (Debug().pickupLog)
-            {
-                printf("net: pickup %u removed: not in the snapshot, %.1f blocks away, model %d\n", it->first, area.DistanceTo(sp),
-                       (int)it->second->mModel);
-            }
-            it->second->Dealloc();
-            gone.insert(it->second); // not this game's own below as well
-            mapped.erase(it->second);
-            it = gObjects.erase(it);
-            gPickupsRemoved++;
+            return false;
         }
-        else
+        if (Debug().pickupLog)
         {
-            ++it;
+            printf("net: pickup %u removed: not in the snapshot, %.1f blocks away, model %d\n", m.first, area.DistanceTo(sp), (int)m.second->mModel);
         }
-    }
+        m.second->Dealloc();
+        gone.insert(m.second); // not this game's own below as well
+        mapped.erase(m.second);
+        gPickupsRemoved++;
+        return true;
+    });
     for (ObjectPtr c : live)
     {
         if (!mapped.count(c) && !gone.count(c) && !remade.count(c) && area.Inside(c->mSprite))

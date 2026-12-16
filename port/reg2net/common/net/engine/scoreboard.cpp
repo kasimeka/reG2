@@ -3,7 +3,7 @@
 // its HUD colour, its scores, its ping and what it is doing.
 #include "internal.hpp"
 #include <algorithm>
-#include <memory>
+#include <optional>
 #include "reg2client/game.hpp"
 #include "reg2client/host.hpp"
 using namespace reg2client;
@@ -12,9 +12,10 @@ bool port_ScoresHeld(); // compat/src/pad.cpp
 
 namespace
 {
-std::unique_ptr<net::engine::Scoreboard> gBoard;
-std::vector<net::engine::PlayerRow> gStandings;
+std::optional<net::engine::Scoreboard> gBoard;
+net::engine::PlayerRows gStandings;
 int gStandingsType;
+typedef net::FixedText<32> Cell; // a number, a sum, a clock, a heading
 
 // In the HUD's 640x480 layout, centred on wide screens as one group (PortUiCentred)
 const s32 kLeft = 40, kRight = 600, kTop = 96;
@@ -31,10 +32,10 @@ const s32 kTextMiddle = 12;
 // The HUD's top left, where the original listed every other player
 const s32 kStandingsX = 8, kStandingsY = 6;
 
-void Widen(const std::string& text, wchar_t* out, size_t size)
+void Widen(const char* text, wchar_t* out, size_t size)
 {
     size_t n = 0;
-    for (; n < text.size() && n + 1 < size; n++)
+    for (; text[n] && n + 1 < size; n++)
     {
         out[n] = (wchar_t)(unsigned char)text[n];
     }
@@ -51,7 +52,7 @@ s32 Width(const wchar_t* text)
     return FrontendView::GetMaxTextWidth(const_cast<wchar_t*>(text), gStyleTextFont) - twos * kTwoTrim;
 }
 
-s32 Width(const std::string& text)
+s32 Width(const char* text)
 {
     wchar_t w[96];
     Widen(text, w, sizeof(w) / sizeof(w[0]));
@@ -102,21 +103,21 @@ void Draw(const wchar_t* text, s32 anchor, s32 x, s32 y, s32 remap = -1, s32 alp
     }
 }
 
-void Text(const std::string& text, s32 x, s32 y)
+void Text(const char* text, s32 x, s32 y)
 {
     wchar_t w[96];
     Widen(text, w, sizeof(w) / sizeof(w[0]));
     Draw(w, x, x, y);
 }
 
-void RightText(const std::string& text, s32 right, s32 y)
+void RightText(const char* text, s32 right, s32 y)
 {
     wchar_t w[32];
     Widen(text, w, sizeof(w) / sizeof(w[0]));
     Draw(w, right, right - Width(w), y);
 }
 
-void CentredText(const std::string& text, s32 y)
+void CentredText(const char* text, s32 y)
 {
     wchar_t w[96];
     Widen(text, w, sizeof(w) / sizeof(w[0]));
@@ -166,7 +167,7 @@ bool Cyan(int slot)
 s32 Name(const net::engine::PlayerRow& row, s32 y, s32 width)
 {
     wchar_t w[24];
-    Widen(row.name, w, sizeof(w) / sizeof(w[0]));
+    Widen(row.name.c_str(), w, sizeof(w) / sizeof(w[0]));
     Fit(w, width);
     Draw(w, kNameX, kNameX, y, NameRemap(row.slot), row.dead ? kHalfAlpha : 0);
     const s32 right = kNameX + Width(w);
@@ -193,37 +194,57 @@ const char* Status(const net::engine::PlayerRow& row)
     return row.dead ? "dead" : row.ready ? "ready" : "";
 }
 
-std::string Ordinal(int n)
+Cell Ordinal(int n)
 {
     const int tens = n % 100, units = n % 10;
     const char* suffix = tens >= 11 && tens <= 13 ? "th" : units == 1 ? "st" : units == 2 ? "nd" : units == 3 ? "rd" : "th";
-    return std::to_string(n) + suffix;
+    Cell c;
+    c.Format("%d%s", n, suffix);
+    return c;
 }
 
-std::string Clock(int seconds)
+Cell Clock(int seconds)
 {
-    char clock[16];
-    snprintf(clock, sizeof(clock), "%d:%02d", seconds / 60, seconds % 60);
-    return clock;
+    Cell c;
+    c.Format("%d:%02d", seconds / 60, seconds % 60);
+    return c;
 }
 
 // The local player's score on the HUD's line: its frags or the time "it" (a points game's is the game's money)
-std::string Score(int score, int gameType)
+Cell Score(int score, int gameType)
 {
-    return gameType == 3 ? Clock(score) + " it" : std::to_string(score) + (score == 1 ? " frag" : " frags");
+    Cell c = gameType == 3 ? Clock(score) : Cell();
+    if (gameType == 3)
+    {
+        c.Append(" it");
+    }
+    else
+    {
+        c.Format("%d%s", score, score == 1 ? " frag" : " frags");
+    }
+    return c;
 }
 
-std::string Money(int money)
+Cell Money(int money)
 {
-    return "$" + std::to_string(money);
+    Cell c;
+    c.Format("$%d", money);
+    return c;
+}
+
+Cell Number(int n)
+{
+    Cell c;
+    c.Format("%d", n);
+    return c;
 }
 
 // A right aligned column of the board: its heading, a cell per row, its right edge
 struct Column
 {
-    std::string heading;
+    const char* heading;
     bool money; // "$" sums
-    std::vector<std::string> cells;
+    net::FixedVector<Cell, net::kMaxPlayers> cells;
     s32 right;
 };
 } // namespace
@@ -235,11 +256,7 @@ void net::engine::SetScoreboard(const Scoreboard* pBoard)
         gBoard.reset();
         return;
     }
-    if (!gBoard)
-    {
-        gBoard.reset(new Scoreboard());
-    }
-    *gBoard = *pBoard;
+    gBoard = *pBoard;
 }
 
 bool net::engine::ScoresHeld()
@@ -259,11 +276,13 @@ bool net::engine::DrawScoreboard()
     const s32 hintY = rowsY + (s32)b.rows.size() * kRowStep + 4;
     const s32 bottom = b.hint.empty() ? hintY + 2 : hintY + kRowStep + 2;
     Fill(kLeft, kTop, kRight, bottom, kPanelColour);
-    CentredText(b.title, kTop + 6);
-    CentredText(b.lines[0], kTop + 24);
-    CentredText(b.lines[1], kTop + 40);
+    CentredText(b.title.c_str(), kTop + 6);
+    CentredText(b.lines[0].c_str(), kTop + 24);
+    CentredText(b.lines[1].c_str(), kTop + 40);
     // Without a money column, the score is the money (a points game: client.cpp)
-    std::vector<Column> columns(1, Column{b.scoreHeading, !b.money, {}, 0});
+    static net::FixedVector<Column, 5> columns;
+    columns.clear();
+    columns.push_back(Column{b.scoreHeading, !b.money, {}, 0});
     if (b.money)
     {
         columns.push_back(Column{"Money", true, {}, 0});
@@ -277,20 +296,20 @@ bool net::engine::DrawScoreboard()
     for (const PlayerRow& row : b.rows)
     {
         size_t c = 0;
-        columns[c++].cells.push_back(!b.money ? Money(row.score) : b.clock ? Clock(row.score) : std::to_string(row.score));
+        columns[c++].cells.push_back(!b.money ? Money(row.score) : b.clock ? Clock(row.score) : Number(row.score));
         if (b.money)
         {
             columns[c++].cells.push_back(Money(row.money));
         }
         if (b.frags)
         {
-            columns[c++].cells.push_back(std::to_string(row.frags));
+            columns[c++].cells.push_back(Number(row.frags));
         }
-        columns[c++].cells.push_back(std::to_string(row.deaths));
-        columns[c++].cells.push_back(row.ping >= 0 ? std::to_string(row.ping) : std::string(row.ping == -2 ? "BOT" : "-"));
+        columns[c++].cells.push_back(Number(row.deaths));
+        columns[c++].cells.push_back(row.ping >= 0 ? Number(row.ping) : Cell(row.ping == -2 ? "BOT" : "-"));
     }
     // Wide enough for $99999 and the like: a column only moves for bigger sums
-    const s32 minMoney = Width(std::string("$99999"));
+    const s32 minMoney = Width("$99999");
     s32 right = kPingRight;
     for (size_t c = columns.size(); c-- > 0;)
     {
@@ -300,9 +319,9 @@ bool net::engine::DrawScoreboard()
         {
             w = std::max(w, minMoney);
         }
-        for (const std::string& cell : col.cells)
+        for (const Cell& cell : col.cells)
         {
-            w = std::max(w, Width(cell));
+            w = std::max(w, Width(cell.c_str()));
         }
         col.right = right;
         right -= w + kColumnGap;
@@ -321,29 +340,29 @@ bool net::engine::DrawScoreboard()
         {
             Fill(kLeft + 4, y + kTextMiddle - kRowStep / 2, kRight - 4, y + kTextMiddle + kRowStep / 2, kYouColour);
         }
-        const std::string status = Status(row);
-        const s32 after = (status.empty() ? 0 : 10 + Width(status)) + (Cyan(row.slot) ? kSquareGap + kSquareSize : 0);
+        const char* status = Status(row);
+        const s32 after = (!status[0] ? 0 : 10 + Width(status)) + (Cyan(row.slot) ? kSquareGap + kSquareSize : 0);
         const s32 nameRight = Name(row, y, std::min(kNameWidth, nameSpace - after));
         Text(status, nameRight + 10, y);
         for (const Column& col : columns)
         {
-            RightText(col.cells[i], col.right, y);
+            RightText(col.cells[i].c_str(), col.right, y);
         }
     }
     if (!b.hint.empty())
     {
-        CentredText(b.hint, hintY);
+        CentredText(b.hint.c_str(), hintY);
     }
     return true;
 }
 
-void net::engine::SetStandings(const std::vector<PlayerRow>& rows, int gameType)
+void net::engine::SetStandings(const PlayerRows& rows, int gameType)
 {
     gStandings = rows;
     gStandingsType = gameType;
 }
 
-const std::vector<net::engine::PlayerRow>& net::engine::Standings()
+const net::engine::PlayerRows& net::engine::Standings()
 {
     return gStandings;
 }
@@ -364,8 +383,14 @@ bool net::engine::DrawStandings()
     {
         rank += row.score > gStandings[you].score;
     }
-    const std::string line = Ordinal(rank) + " / " + std::to_string(gStandings.size());
+    net::FixedText<64> line(Ordinal(rank).c_str());
+    line.Format(" / %zu", gStandings.size());
     // Short: a kill's notice shows in the middle of the same line. A points game's score is the game's money top right
-    Text(gStandingsType == 2 ? line : line + "  " + Score(gStandings[you].score, gStandingsType), kStandingsX, kStandingsY);
+    if (gStandingsType != 2)
+    {
+        line.Append("  ");
+        line.Append(Score(gStandings[you].score, gStandingsType).c_str());
+    }
+    Text(line.c_str(), kStandingsX, kStandingsY);
     return true;
 }
