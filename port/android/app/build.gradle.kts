@@ -40,7 +40,8 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "io.github.reG2_project.reG2"
+        // Beside the released app, to compare: the netcode packages' build (reG2-project/reG2#197)
+        applicationId = "io.github.reG2_project.reG2.packages"
         minSdk = (property("reg2.minSdk") as String).toInt()
         targetSdk = 36
         versionName = reg2Version

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">reG2</string>
+    <string name="app_name">reG2 (packages)</string>
     <string name="shortcut_import">Import GTA2 files</string>
 </resources>

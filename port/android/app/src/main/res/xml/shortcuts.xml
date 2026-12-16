@@ -7,7 +7,7 @@
         android:shortcutShortLabel="@string/shortcut_import">
         <intent
             android:action="org.reg2.action.SETUP"
-            android:targetPackage="io.github.reG2_project.reG2"
+            android:targetPackage="io.github.reG2_project.reG2.packages"
             android:targetClass="org.reg2.GameActivity" />
     </shortcut>
 </shortcuts>
